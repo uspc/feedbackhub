@@ -68,6 +68,27 @@ export default function SurveyList() {
     },
   });
 
+  const seedITOpsMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/surveys/seed/it-operations");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/surveys"] });
+      toast({
+        title: "Sample Survey Created",
+        description: "IT Operations Maturity Assessment survey has been created.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to create sample survey. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
   const filteredSurveys = surveys?.filter((survey) =>
     survey.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
@@ -81,12 +102,23 @@ export default function SurveyList() {
             Manage your surveys and view responses.
           </p>
         </div>
-        <Link href="/admin/surveys/new">
-          <Button data-testid="button-create-survey">
-            <PlusCircle className="h-4 w-4 mr-2" />
-            Create Survey
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={() => seedITOpsMutation.mutate()}
+            disabled={seedITOpsMutation.isPending}
+            data-testid="button-load-sample-survey"
+          >
+            <Brain className="h-4 w-4 mr-2" />
+            {seedITOpsMutation.isPending ? "Loading..." : "Load IT Ops Assessment"}
           </Button>
-        </Link>
+          <Link href="/admin/surveys/new">
+            <Button data-testid="button-create-survey">
+              <PlusCircle className="h-4 w-4 mr-2" />
+              Create Survey
+            </Button>
+          </Link>
+        </div>
       </div>
 
       <div className="relative">

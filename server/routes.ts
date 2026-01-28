@@ -7,6 +7,7 @@ import { scoreSurveyResponse } from "./services/aiScoring";
 import { generateSurveyReport } from "./services/pdfReport";
 import { sendSurveyInvitation, sendReportEmail } from "./services/emailService";
 import { generateCSV } from "./services/csvExport";
+import { createITOperationsSurvey } from "./seeds/itOperationsSurvey";
 import {
   insertSurveySchema,
   insertQuestionSchema,
@@ -118,6 +119,18 @@ export async function registerRoutes(
     }
   });
 
+  // Seed IT Operations Maturity Assessment survey
+  app.post("/api/surveys/seed/it-operations", isAuthenticated, isElevatedUser, async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const surveyId = await createITOperationsSurvey(userId);
+      res.json({ success: true, surveyId, message: "IT Operations Maturity Assessment survey created successfully" });
+    } catch (error) {
+      console.error("Seed IT Operations survey error:", error);
+      res.status(500).json({ error: "Failed to create IT Operations survey" });
+    }
+  });
+
   app.post("/api/surveys", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user?.claims?.sub;
@@ -147,8 +160,10 @@ export async function registerRoutes(
                 surveyId: survey.id,
                 sectionId: section.id,
                 questionText: q.questionText,
+                helpText: q.helpText || null,
                 questionType: q.questionType,
                 options: q.options || [],
+                matrixRows: q.matrixRows || null,
                 isRequired: q.isRequired ?? true,
                 orderIndex: j,
               });
@@ -165,8 +180,10 @@ export async function registerRoutes(
             surveyId: survey.id,
             sectionId: null,
             questionText: q.questionText,
+            helpText: q.helpText || null,
             questionType: q.questionType,
             options: q.options || [],
+            matrixRows: q.matrixRows || null,
             isRequired: q.isRequired ?? true,
             orderIndex: i,
           });
@@ -213,8 +230,10 @@ export async function registerRoutes(
                 surveyId: survey.id,
                 sectionId: section.id,
                 questionText: q.questionText,
+                helpText: q.helpText || null,
                 questionType: q.questionType,
                 options: q.options || [],
+                matrixRows: q.matrixRows || null,
                 isRequired: q.isRequired ?? true,
                 orderIndex: j,
               });
@@ -231,8 +250,10 @@ export async function registerRoutes(
             surveyId: survey.id,
             sectionId: null,
             questionText: q.questionText,
+            helpText: q.helpText || null,
             questionType: q.questionType,
             options: q.options || [],
+            matrixRows: q.matrixRows || null,
             isRequired: q.isRequired ?? true,
             orderIndex: i,
           });

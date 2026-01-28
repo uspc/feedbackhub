@@ -153,8 +153,10 @@ export default function SurveyEditor() {
           questions: s.questions?.map((q, j) => ({
             id: q.id,
             questionText: q.questionText,
+            helpText: q.helpText || "",
             questionType: q.questionType,
             options: q.options || [],
+            matrixRows: q.matrixRows || [],
             isRequired: q.isRequired ?? true,
             orderIndex: j,
           })) || [],
@@ -162,8 +164,10 @@ export default function SurveyEditor() {
         questions: survey.questions?.map((q, i) => ({
           id: q.id,
           questionText: q.questionText,
+          helpText: q.helpText || "",
           questionType: q.questionType,
           options: q.options || [],
+          matrixRows: q.matrixRows || [],
           isRequired: q.isRequired ?? true,
           orderIndex: i,
         })) || [],
