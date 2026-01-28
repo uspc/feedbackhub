@@ -33,8 +33,24 @@ export const surveySections = pgTable("survey_sections", {
 });
 
 // Question types enum values
-export const questionTypes = ["text", "textarea", "rating", "multiple_choice", "checkbox"] as const;
+export const questionTypes = [
+  "text",           // Short text input
+  "textarea",       // Long text input  
+  "number",         // Numeric input
+  "rating",         // 1-5 rating scale
+  "multiple_choice", // Single select (radio buttons)
+  "checkbox",       // Multi-select (checkboxes)
+  "yes_no",         // Yes/No radio
+  "yes_no_partial", // Yes/No/Partial radio
+  "matrix",         // Grid/table with rows and columns
+] as const;
 export type QuestionType = typeof questionTypes[number];
+
+// Matrix row configuration for matrix questions
+export type MatrixRow = {
+  id: string;
+  label: string;
+};
 
 // Questions table
 export const questions = pgTable("questions", {
@@ -42,8 +58,10 @@ export const questions = pgTable("questions", {
   surveyId: varchar("survey_id").notNull().references(() => surveys.id, { onDelete: "cascade" }),
   sectionId: varchar("section_id").references(() => surveySections.id, { onDelete: "set null" }),
   questionText: text("question_text").notNull(),
+  helpText: text("help_text"), // Optional help/description text
   questionType: text("question_type").notNull().$type<QuestionType>(),
-  options: jsonb("options").$type<string[]>(),
+  options: jsonb("options").$type<string[]>(), // Column headers for matrix, options for choice questions
+  matrixRows: jsonb("matrix_rows").$type<MatrixRow[]>(), // Rows for matrix questions
   isRequired: boolean("is_required").default(true),
   orderIndex: integer("order_index").notNull(),
   createdAt: timestamp("created_at").defaultNow(),

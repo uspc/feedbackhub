@@ -48,16 +48,27 @@ import type { Survey, Question, QuestionType, SurveySection, SectionWithQuestion
 const questionTypes: { value: QuestionType; label: string }[] = [
   { value: "text", label: "Short Text" },
   { value: "textarea", label: "Long Text" },
+  { value: "number", label: "Number" },
   { value: "rating", label: "Rating (1-5)" },
   { value: "multiple_choice", label: "Multiple Choice" },
   { value: "checkbox", label: "Checkboxes" },
+  { value: "yes_no", label: "Yes/No" },
+  { value: "yes_no_partial", label: "Yes/No/Partial" },
+  { value: "matrix", label: "Matrix/Grid" },
 ];
+
+const matrixRowSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+});
 
 const questionSchema = z.object({
   id: z.string().optional(),
   questionText: z.string().min(1, "Question text is required"),
-  questionType: z.enum(["text", "textarea", "rating", "multiple_choice", "checkbox"]),
+  helpText: z.string().optional(),
+  questionType: z.enum(["text", "textarea", "number", "rating", "multiple_choice", "checkbox", "yes_no", "yes_no_partial", "matrix"]),
   options: z.array(z.string()).optional(),
+  matrixRows: z.array(matrixRowSchema).optional(),
   isRequired: z.boolean().default(true),
   orderIndex: z.number(),
 });
@@ -616,23 +627,75 @@ export default function SurveyEditor() {
                                             />
                                           </div>
 
+                                          <FormField
+                                            control={form.control}
+                                            name={`sections.${sectionIndex}.questions.${qIndex}.helpText`}
+                                            render={({ field }) => (
+                                              <FormItem>
+                                                <FormLabel className="text-xs">Help Text (optional)</FormLabel>
+                                                <FormControl>
+                                                  <Input
+                                                    placeholder="Additional context or instructions"
+                                                    {...field}
+                                                    value={field.value || ""}
+                                                    data-testid={`input-section-${sectionIndex}-helptext-${qIndex}`}
+                                                  />
+                                                </FormControl>
+                                              </FormItem>
+                                            )}
+                                          />
+
                                           {(form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "multiple_choice" ||
-                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "checkbox") && (
+                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "checkbox" ||
+                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "matrix") && (
                                             <FormField
                                               control={form.control}
                                               name={`sections.${sectionIndex}.questions.${qIndex}.options`}
                                               render={({ field }) => (
                                                 <FormItem>
-                                                  <FormLabel className="text-xs">Options (one per line)</FormLabel>
+                                                  <FormLabel className="text-xs">
+                                                    {form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "matrix" 
+                                                      ? "Column Headers (one per line)" 
+                                                      : "Options (one per line)"}
+                                                  </FormLabel>
                                                   <FormControl>
                                                     <Textarea
-                                                      placeholder="Option 1&#10;Option 2&#10;Option 3"
+                                                      placeholder={form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "matrix" 
+                                                        ? "None\nBasic\nAdvanced" 
+                                                        : "Option 1\nOption 2\nOption 3"}
                                                       value={(field.value || []).join("\n")}
                                                       onChange={(e) => {
                                                         const options = e.target.value.split("\n").filter(Boolean);
                                                         field.onChange(options);
                                                       }}
                                                       data-testid={`textarea-section-${sectionIndex}-options-${qIndex}`}
+                                                    />
+                                                  </FormControl>
+                                                </FormItem>
+                                              )}
+                                            />
+                                          )}
+
+                                          {form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "matrix" && (
+                                            <FormField
+                                              control={form.control}
+                                              name={`sections.${sectionIndex}.questions.${qIndex}.matrixRows`}
+                                              render={({ field }) => (
+                                                <FormItem>
+                                                  <FormLabel className="text-xs">Row Labels (one per line)</FormLabel>
+                                                  <FormControl>
+                                                    <Textarea
+                                                      placeholder="Row 1 label&#10;Row 2 label&#10;Row 3 label"
+                                                      value={(field.value || []).map((r: { label: string }) => r.label).join("\n")}
+                                                      onChange={(e) => {
+                                                        const rows = e.target.value.split("\n").filter(Boolean).map((label, i) => ({
+                                                          id: `row-${i}`,
+                                                          label,
+                                                        }));
+                                                        field.onChange(rows);
+                                                      }}
+                                                      rows={5}
+                                                      data-testid={`textarea-section-${sectionIndex}-matrix-rows-${qIndex}`}
                                                     />
                                                   </FormControl>
                                                 </FormItem>
@@ -769,23 +832,75 @@ export default function SurveyEditor() {
                               />
                             </div>
 
+                            <FormField
+                              control={form.control}
+                              name={`questions.${index}.helpText`}
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel className="text-xs">Help Text (optional)</FormLabel>
+                                  <FormControl>
+                                    <Input
+                                      placeholder="Additional context or instructions"
+                                      {...field}
+                                      value={field.value || ""}
+                                      data-testid={`input-helptext-${index}`}
+                                    />
+                                  </FormControl>
+                                </FormItem>
+                              )}
+                            />
+
                             {(form.watch(`questions.${index}.questionType`) === "multiple_choice" ||
-                              form.watch(`questions.${index}.questionType`) === "checkbox") && (
+                              form.watch(`questions.${index}.questionType`) === "checkbox" ||
+                              form.watch(`questions.${index}.questionType`) === "matrix") && (
                               <FormField
                                 control={form.control}
                                 name={`questions.${index}.options`}
                                 render={({ field }) => (
                                   <FormItem>
-                                    <FormLabel className="text-xs">Options (one per line)</FormLabel>
+                                    <FormLabel className="text-xs">
+                                      {form.watch(`questions.${index}.questionType`) === "matrix" 
+                                        ? "Column Headers (one per line)" 
+                                        : "Options (one per line)"}
+                                    </FormLabel>
                                     <FormControl>
                                       <Textarea
-                                        placeholder="Option 1&#10;Option 2&#10;Option 3"
+                                        placeholder={form.watch(`questions.${index}.questionType`) === "matrix" 
+                                          ? "None\nBasic\nAdvanced" 
+                                          : "Option 1\nOption 2\nOption 3"}
                                         value={(field.value || []).join("\n")}
                                         onChange={(e) => {
                                           const options = e.target.value.split("\n").filter(Boolean);
                                           field.onChange(options);
                                         }}
                                         data-testid={`textarea-options-${index}`}
+                                      />
+                                    </FormControl>
+                                  </FormItem>
+                                )}
+                              />
+                            )}
+
+                            {form.watch(`questions.${index}.questionType`) === "matrix" && (
+                              <FormField
+                                control={form.control}
+                                name={`questions.${index}.matrixRows`}
+                                render={({ field }) => (
+                                  <FormItem>
+                                    <FormLabel className="text-xs">Row Labels (one per line)</FormLabel>
+                                    <FormControl>
+                                      <Textarea
+                                        placeholder="Row 1 label&#10;Row 2 label&#10;Row 3 label"
+                                        value={(field.value || []).map((r: { label: string }) => r.label).join("\n")}
+                                        onChange={(e) => {
+                                          const rows = e.target.value.split("\n").filter(Boolean).map((label, i) => ({
+                                            id: `row-${i}`,
+                                            label,
+                                          }));
+                                          field.onChange(rows);
+                                        }}
+                                        rows={5}
+                                        data-testid={`textarea-matrix-rows-${index}`}
                                       />
                                     </FormControl>
                                   </FormItem>

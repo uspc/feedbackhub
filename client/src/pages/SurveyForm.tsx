@@ -248,6 +248,9 @@ export default function SurveyForm() {
                   {question.questionText}
                   {question.isRequired && <span className="text-destructive ml-1">*</span>}
                 </FormLabel>
+                {question.helpText && (
+                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                )}
                 <FormControl>
                   <Input
                     placeholder="Your answer..."
@@ -273,6 +276,9 @@ export default function SurveyForm() {
                   {question.questionText}
                   {question.isRequired && <span className="text-destructive ml-1">*</span>}
                 </FormLabel>
+                {question.helpText && (
+                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                )}
                 <FormControl>
                   <Textarea
                     placeholder="Your detailed answer..."
@@ -299,6 +305,9 @@ export default function SurveyForm() {
                   {question.questionText}
                   {question.isRequired && <span className="text-destructive ml-1">*</span>}
                 </FormLabel>
+                {question.helpText && (
+                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                )}
                 <FormControl>
                   <RatingInput
                     value={field.value as number || 0}
@@ -322,6 +331,9 @@ export default function SurveyForm() {
                   {question.questionText}
                   {question.isRequired && <span className="text-destructive ml-1">*</span>}
                 </FormLabel>
+                {question.helpText && (
+                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                )}
                 <FormControl>
                   <RadioGroup
                     onValueChange={field.onChange}
@@ -365,6 +377,9 @@ export default function SurveyForm() {
                   {question.questionText}
                   {question.isRequired && <span className="text-destructive ml-1">*</span>}
                 </FormLabel>
+                {question.helpText && (
+                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                )}
                 <FormControl>
                   <div className="space-y-2">
                     {(question.options || []).map((option, i) => {
@@ -401,6 +416,176 @@ export default function SurveyForm() {
                 <FormMessage />
               </FormItem>
             )}
+          />
+        );
+
+      case "number":
+        return (
+          <FormField
+            control={form.control}
+            name={`answers.${question.id}`}
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>
+                  {question.questionText}
+                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                </FormLabel>
+                {question.helpText && (
+                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                )}
+                <FormControl>
+                  <Input
+                    type="number"
+                    placeholder="Enter a number"
+                    {...field}
+                    value={field.value as string || ""}
+                    data-testid={`input-number-${question.id}`}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        );
+
+      case "yes_no":
+        return (
+          <FormField
+            control={form.control}
+            name={`answers.${question.id}`}
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>
+                  {question.questionText}
+                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                </FormLabel>
+                {question.helpText && (
+                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                )}
+                <FormControl>
+                  <RadioGroup
+                    onValueChange={field.onChange}
+                    value={field.value as string || ""}
+                    className="flex gap-4"
+                  >
+                    <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
+                      <RadioGroupItem value="Yes" id={`${question.id}-yes`} data-testid={`radio-${question.id}-yes`} />
+                      <Label htmlFor={`${question.id}-yes`} className="flex-1 cursor-pointer">Yes</Label>
+                    </div>
+                    <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
+                      <RadioGroupItem value="No" id={`${question.id}-no`} data-testid={`radio-${question.id}-no`} />
+                      <Label htmlFor={`${question.id}-no`} className="flex-1 cursor-pointer">No</Label>
+                    </div>
+                  </RadioGroup>
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        );
+
+      case "yes_no_partial":
+        return (
+          <FormField
+            control={form.control}
+            name={`answers.${question.id}`}
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>
+                  {question.questionText}
+                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                </FormLabel>
+                {question.helpText && (
+                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                )}
+                <FormControl>
+                  <RadioGroup
+                    onValueChange={field.onChange}
+                    value={field.value as string || ""}
+                    className="flex gap-4"
+                  >
+                    <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
+                      <RadioGroupItem value="Yes" id={`${question.id}-yes`} data-testid={`radio-${question.id}-yes`} />
+                      <Label htmlFor={`${question.id}-yes`} className="flex-1 cursor-pointer">Yes</Label>
+                    </div>
+                    <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
+                      <RadioGroupItem value="No" id={`${question.id}-no`} data-testid={`radio-${question.id}-no`} />
+                      <Label htmlFor={`${question.id}-no`} className="flex-1 cursor-pointer">No</Label>
+                    </div>
+                    <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
+                      <RadioGroupItem value="Partial" id={`${question.id}-partial`} data-testid={`radio-${question.id}-partial`} />
+                      <Label htmlFor={`${question.id}-partial`} className="flex-1 cursor-pointer">Partial</Label>
+                    </div>
+                  </RadioGroup>
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        );
+
+      case "matrix":
+        return (
+          <FormField
+            control={form.control}
+            name={`answers.${question.id}`}
+            render={({ field }) => {
+              const matrixValues = (field.value as unknown as Record<string, string>) || {};
+              return (
+                <FormItem>
+                  <FormLabel>
+                    {question.questionText}
+                    {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                  </FormLabel>
+                  {question.helpText && (
+                    <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                  )}
+                  <FormControl>
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse">
+                        <thead>
+                          <tr>
+                            <th className="text-left p-2 border-b font-medium text-sm"></th>
+                            {(question.options || []).map((option, i) => (
+                              <th key={i} className="text-center p-2 border-b font-medium text-sm min-w-[80px]">
+                                {option}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(question.matrixRows || []).map((row, rowIndex) => (
+                            <tr key={row.id} className="border-b last:border-b-0">
+                              <td className="p-2 text-sm">{row.label}</td>
+                              {(question.options || []).map((option, colIndex) => (
+                                <td key={colIndex} className="text-center p-2">
+                                  <RadioGroup
+                                    value={matrixValues[row.id] || ""}
+                                    onValueChange={(value) => {
+                                      field.onChange({
+                                        ...matrixValues,
+                                        [row.id]: value,
+                                      });
+                                    }}
+                                  >
+                                    <RadioGroupItem
+                                      value={option}
+                                      id={`${question.id}-${row.id}-${colIndex}`}
+                                      data-testid={`matrix-${question.id}-${rowIndex}-${colIndex}`}
+                                    />
+                                  </RadioGroup>
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              );
+            }}
           />
         );
 
