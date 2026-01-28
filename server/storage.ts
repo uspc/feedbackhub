@@ -1,11 +1,14 @@
 import {
   surveys,
+  surveySections,
   questions,
   surveyResponses,
   emailInvitations,
   userRoles,
   type Survey,
   type InsertSurvey,
+  type SurveySection,
+  type InsertSurveySection,
   type Question,
   type InsertQuestion,
   type SurveyResponse,
@@ -15,6 +18,7 @@ import {
   type UserRole,
   type InsertUserRole,
   type SurveyWithQuestions,
+  type SectionWithQuestions,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, inArray } from "drizzle-orm";
@@ -27,6 +31,13 @@ export interface IStorage {
   createSurvey(survey: InsertSurvey): Promise<Survey>;
   updateSurvey(id: string, survey: Partial<InsertSurvey>): Promise<Survey | undefined>;
   deleteSurvey(id: string): Promise<boolean>;
+
+  // Sections
+  getSections(surveyId: string): Promise<SurveySection[]>;
+  createSection(section: InsertSurveySection): Promise<SurveySection>;
+  updateSection(id: string, section: Partial<InsertSurveySection>): Promise<SurveySection | undefined>;
+  deleteSection(id: string): Promise<boolean>;
+  deleteSectionsBySurvey(surveyId: string): Promise<boolean>;
 
   // Questions
   getQuestions(surveyId: string): Promise<Question[]>;
@@ -64,13 +75,30 @@ export class DatabaseStorage implements IStorage {
     const [survey] = await db.select().from(surveys).where(eq(surveys.id, id));
     if (!survey) return undefined;
 
-    const surveyQuestions = await db
+    // Get all sections for this survey
+    const surveySectionsList = await db
+      .select()
+      .from(surveySections)
+      .where(eq(surveySections.surveyId, id))
+      .orderBy(surveySections.orderIndex);
+
+    // Get all questions for this survey
+    const allQuestions = await db
       .select()
       .from(questions)
       .where(eq(questions.surveyId, id))
       .orderBy(questions.orderIndex);
 
-    return { ...survey, questions: surveyQuestions };
+    // Group questions by section
+    const sectionsWithQuestions: SectionWithQuestions[] = surveySectionsList.map(section => ({
+      ...section,
+      questions: allQuestions.filter(q => q.sectionId === section.id),
+    }));
+
+    // Questions without a section
+    const unsectionedQuestions = allQuestions.filter(q => !q.sectionId);
+
+    return { ...survey, sections: sectionsWithQuestions, questions: unsectionedQuestions };
   }
 
   async getSurveys(createdBy?: string): Promise<Survey[]> {
@@ -100,6 +128,39 @@ export class DatabaseStorage implements IStorage {
 
   async deleteSurvey(id: string): Promise<boolean> {
     const result = await db.delete(surveys).where(eq(surveys.id, id));
+    return true;
+  }
+
+  // Sections
+  async getSections(surveyId: string): Promise<SurveySection[]> {
+    return db
+      .select()
+      .from(surveySections)
+      .where(eq(surveySections.surveyId, surveyId))
+      .orderBy(surveySections.orderIndex);
+  }
+
+  async createSection(section: InsertSurveySection): Promise<SurveySection> {
+    const [created] = await db.insert(surveySections).values(section).returning();
+    return created;
+  }
+
+  async updateSection(id: string, section: Partial<InsertSurveySection>): Promise<SurveySection | undefined> {
+    const [updated] = await db
+      .update(surveySections)
+      .set(section)
+      .where(eq(surveySections.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteSection(id: string): Promise<boolean> {
+    await db.delete(surveySections).where(eq(surveySections.id, id));
+    return true;
+  }
+
+  async deleteSectionsBySurvey(surveyId: string): Promise<boolean> {
+    await db.delete(surveySections).where(eq(surveySections.surveyId, surveyId));
     return true;
   }
 

@@ -11,6 +11,7 @@ import {
   insertSurveySchema,
   insertQuestionSchema,
   insertSurveyResponseSchema,
+  insertSurveySectionSchema,
 } from "@shared/schema";
 import { z } from "zod";
 
@@ -120,19 +121,49 @@ export async function registerRoutes(
   app.post("/api/surveys", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user?.claims?.sub;
-      const { questions: questionData, ...surveyData } = req.body;
+      const { sections: sectionData, questions: questionData, ...surveyData } = req.body;
 
       const survey = await storage.createSurvey({
         ...surveyData,
         createdBy: userId,
       });
 
-      // Create questions if provided
+      // Create sections if provided
+      if (sectionData && Array.isArray(sectionData)) {
+        for (let i = 0; i < sectionData.length; i++) {
+          const s = sectionData[i];
+          const section = await storage.createSection({
+            surveyId: survey.id,
+            title: s.title,
+            description: s.description || null,
+            orderIndex: i,
+          });
+
+          // Create questions for this section
+          if (s.questions && Array.isArray(s.questions)) {
+            for (let j = 0; j < s.questions.length; j++) {
+              const q = s.questions[j];
+              await storage.createQuestion({
+                surveyId: survey.id,
+                sectionId: section.id,
+                questionText: q.questionText,
+                questionType: q.questionType,
+                options: q.options || [],
+                isRequired: q.isRequired ?? true,
+                orderIndex: j,
+              });
+            }
+          }
+        }
+      }
+
+      // Create questions without section if provided
       if (questionData && Array.isArray(questionData)) {
         for (let i = 0; i < questionData.length; i++) {
           const q = questionData[i];
           await storage.createQuestion({
             surveyId: survey.id,
+            sectionId: null,
             questionText: q.questionText,
             questionType: q.questionType,
             options: q.options || [],
@@ -152,22 +183,53 @@ export async function registerRoutes(
 
   app.patch("/api/surveys/:id", isAuthenticated, async (req: any, res) => {
     try {
-      const { questions: questionData, ...surveyData } = req.body;
+      const { sections: sectionData, questions: questionData, ...surveyData } = req.body;
 
       const survey = await storage.updateSurvey(req.params.id, surveyData);
       if (!survey) {
         return res.status(404).json({ error: "Survey not found" });
       }
 
-      // Update questions
-      if (questionData && Array.isArray(questionData)) {
-        // Delete existing questions and recreate
-        await storage.deleteQuestionsBySurvey(survey.id);
+      // Delete existing sections and questions, then recreate
+      await storage.deleteQuestionsBySurvey(survey.id);
+      await storage.deleteSectionsBySurvey(survey.id);
 
+      // Create sections if provided
+      if (sectionData && Array.isArray(sectionData)) {
+        for (let i = 0; i < sectionData.length; i++) {
+          const s = sectionData[i];
+          const section = await storage.createSection({
+            surveyId: survey.id,
+            title: s.title,
+            description: s.description || null,
+            orderIndex: i,
+          });
+
+          // Create questions for this section
+          if (s.questions && Array.isArray(s.questions)) {
+            for (let j = 0; j < s.questions.length; j++) {
+              const q = s.questions[j];
+              await storage.createQuestion({
+                surveyId: survey.id,
+                sectionId: section.id,
+                questionText: q.questionText,
+                questionType: q.questionType,
+                options: q.options || [],
+                isRequired: q.isRequired ?? true,
+                orderIndex: j,
+              });
+            }
+          }
+        }
+      }
+
+      // Create questions without section if provided
+      if (questionData && Array.isArray(questionData)) {
         for (let i = 0; i < questionData.length; i++) {
           const q = questionData[i];
           await storage.createQuestion({
             surveyId: survey.id,
+            sectionId: null,
             questionText: q.questionText,
             questionType: q.questionType,
             options: q.options || [],

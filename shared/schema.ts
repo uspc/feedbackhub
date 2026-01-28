@@ -22,6 +22,16 @@ export const surveys = pgTable("surveys", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+// Survey sections for grouping questions
+export const surveySections = pgTable("survey_sections", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  surveyId: varchar("survey_id").notNull().references(() => surveys.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  orderIndex: integer("order_index").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 // Question types enum values
 export const questionTypes = ["text", "textarea", "rating", "multiple_choice", "checkbox"] as const;
 export type QuestionType = typeof questionTypes[number];
@@ -30,6 +40,7 @@ export type QuestionType = typeof questionTypes[number];
 export const questions = pgTable("questions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   surveyId: varchar("survey_id").notNull().references(() => surveys.id, { onDelete: "cascade" }),
+  sectionId: varchar("section_id").references(() => surveySections.id, { onDelete: "set null" }),
   questionText: text("question_text").notNull(),
   questionType: text("question_type").notNull().$type<QuestionType>(),
   options: jsonb("options").$type<string[]>(),
@@ -73,15 +84,28 @@ export const userRoles = pgTable("user_roles", {
 
 // Relations
 export const surveysRelations = relations(surveys, ({ many }) => ({
+  sections: many(surveySections),
   questions: many(questions),
   responses: many(surveyResponses),
   invitations: many(emailInvitations),
+}));
+
+export const surveySectionsRelations = relations(surveySections, ({ one, many }) => ({
+  survey: one(surveys, {
+    fields: [surveySections.surveyId],
+    references: [surveys.id],
+  }),
+  questions: many(questions),
 }));
 
 export const questionsRelations = relations(questions, ({ one }) => ({
   survey: one(surveys, {
     fields: [questions.surveyId],
     references: [surveys.id],
+  }),
+  section: one(surveySections, {
+    fields: [questions.sectionId],
+    references: [surveySections.id],
   }),
 }));
 
@@ -104,6 +128,11 @@ export const insertSurveySchema = createInsertSchema(surveys).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+});
+
+export const insertSurveySectionSchema = createInsertSchema(surveySections).omit({
+  id: true,
+  createdAt: true,
 });
 
 export const insertQuestionSchema = createInsertSchema(questions).omit({
@@ -129,6 +158,8 @@ export const insertUserRoleSchema = createInsertSchema(userRoles).omit({
 // Types
 export type Survey = typeof surveys.$inferSelect;
 export type InsertSurvey = z.infer<typeof insertSurveySchema>;
+export type SurveySection = typeof surveySections.$inferSelect;
+export type InsertSurveySection = z.infer<typeof insertSurveySectionSchema>;
 export type Question = typeof questions.$inferSelect;
 export type InsertQuestion = z.infer<typeof insertQuestionSchema>;
 export type SurveyResponse = typeof surveyResponses.$inferSelect;
@@ -138,7 +169,13 @@ export type InsertEmailInvitation = z.infer<typeof insertEmailInvitationSchema>;
 export type UserRole = typeof userRoles.$inferSelect;
 export type InsertUserRole = z.infer<typeof insertUserRoleSchema>;
 
-// Survey with questions type
-export type SurveyWithQuestions = Survey & {
+// Section with questions type
+export type SectionWithQuestions = SurveySection & {
   questions: Question[];
+};
+
+// Survey with sections and questions type
+export type SurveyWithQuestions = Survey & {
+  sections: SectionWithQuestions[];
+  questions: Question[]; // Questions without a section
 };
