@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Separator } from "@/components/ui/separator";
 import {
   Form,
   FormControl,
@@ -28,10 +29,11 @@ import {
   Star,
   AlertCircle,
   ClipboardList,
+  FolderOpen,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { SurveyWithQuestions, Question } from "@shared/schema";
+import type { SurveyWithQuestions, Question, SectionWithQuestions } from "@shared/schema";
 
 const responseFormSchema = z.object({
   respondentEmail: z.string().email("Please enter a valid email address"),
@@ -40,6 +42,11 @@ const responseFormSchema = z.object({
 });
 
 type ResponseFormValues = z.infer<typeof responseFormSchema>;
+
+type Step = 
+  | { type: "contact" }
+  | { type: "section"; section: SectionWithQuestions; index: number }
+  | { type: "questions"; questions: Question[] };
 
 function RatingInput({
   value,
@@ -139,24 +146,78 @@ export default function SurveyForm() {
     );
   }
 
-  const questions = survey.questions || [];
-  const totalSteps = questions.length + 1;
+  // Build the steps array: contact -> sections -> standalone questions
+  const steps: Step[] = [{ type: "contact" }];
+  
+  // Add sections as steps
+  if (survey.sections && survey.sections.length > 0) {
+    survey.sections.forEach((section, index) => {
+      if (section.questions && section.questions.length > 0) {
+        steps.push({ type: "section", section, index });
+      }
+    });
+  }
+  
+  // Add standalone questions as a final step if there are any
+  if (survey.questions && survey.questions.length > 0) {
+    steps.push({ type: "questions", questions: survey.questions });
+  }
+
+  const totalSteps = steps.length;
   const progress = ((currentStep + 1) / totalSteps) * 100;
-  const isContactStep = currentStep === 0;
-  const currentQuestion = isContactStep ? null : questions[currentStep - 1];
+  const currentStepData = steps[currentStep];
+
+  // Get all required questions for validation
+  const getAllRequiredQuestionIds = (): string[] => {
+    const ids: string[] = [];
+    survey.sections?.forEach(section => {
+      section.questions?.forEach(q => {
+        if (q.isRequired) ids.push(q.id);
+      });
+    });
+    survey.questions?.forEach(q => {
+      if (q.isRequired) ids.push(q.id);
+    });
+    return ids;
+  };
 
   const canProceed = () => {
-    if (isContactStep) {
+    if (currentStepData.type === "contact") {
       const email = form.getValues("respondentEmail");
       return email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
     }
-    if (currentQuestion?.isRequired) {
-      const answer = form.getValues(`answers.${currentQuestion.id}`);
-      if (Array.isArray(answer)) {
-        return answer.length > 0;
+    
+    if (currentStepData.type === "section") {
+      // Check all required questions in this section
+      const sectionQuestions = currentStepData.section.questions || [];
+      for (const question of sectionQuestions) {
+        if (question.isRequired) {
+          const answer = form.getValues(`answers.${question.id}`);
+          if (Array.isArray(answer)) {
+            if (answer.length === 0) return false;
+          } else if (!answer && answer !== 0) {
+            return false;
+          }
+        }
       }
-      return !!answer || answer === 0;
+      return true;
     }
+    
+    if (currentStepData.type === "questions") {
+      // Check all required standalone questions
+      for (const question of currentStepData.questions) {
+        if (question.isRequired) {
+          const answer = form.getValues(`answers.${question.id}`);
+          if (Array.isArray(answer)) {
+            if (answer.length === 0) return false;
+          } else if (!answer && answer !== 0) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+    
     return true;
   };
 
@@ -183,6 +244,10 @@ export default function SurveyForm() {
             name={`answers.${question.id}`}
             render={({ field }) => (
               <FormItem>
+                <FormLabel>
+                  {question.questionText}
+                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                </FormLabel>
                 <FormControl>
                   <Input
                     placeholder="Your answer..."
@@ -204,10 +269,14 @@ export default function SurveyForm() {
             name={`answers.${question.id}`}
             render={({ field }) => (
               <FormItem>
+                <FormLabel>
+                  {question.questionText}
+                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                </FormLabel>
                 <FormControl>
                   <Textarea
                     placeholder="Your detailed answer..."
-                    className="min-h-[120px]"
+                    className="min-h-[100px]"
                     {...field}
                     value={field.value as string || ""}
                     data-testid={`textarea-answer-${question.id}`}
@@ -226,6 +295,10 @@ export default function SurveyForm() {
             name={`answers.${question.id}`}
             render={({ field }) => (
               <FormItem>
+                <FormLabel>
+                  {question.questionText}
+                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                </FormLabel>
                 <FormControl>
                   <RatingInput
                     value={field.value as number || 0}
@@ -245,11 +318,15 @@ export default function SurveyForm() {
             name={`answers.${question.id}`}
             render={({ field }) => (
               <FormItem>
+                <FormLabel>
+                  {question.questionText}
+                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                </FormLabel>
                 <FormControl>
                   <RadioGroup
                     onValueChange={field.onChange}
                     value={field.value as string || ""}
-                    className="space-y-3"
+                    className="space-y-2"
                   >
                     {(question.options || []).map((option, i) => (
                       <div
@@ -284,8 +361,12 @@ export default function SurveyForm() {
             name={`answers.${question.id}`}
             render={({ field }) => (
               <FormItem>
+                <FormLabel>
+                  {question.questionText}
+                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                </FormLabel>
                 <FormControl>
-                  <div className="space-y-3">
+                  <div className="space-y-2">
                     {(question.options || []).map((option, i) => {
                       const values = (field.value as string[]) || [];
                       const isChecked = values.includes(option);
@@ -328,6 +409,120 @@ export default function SurveyForm() {
     }
   };
 
+  const renderStepContent = () => {
+    if (currentStepData.type === "contact") {
+      return (
+        <div className="space-y-6">
+          <div className="text-center mb-8">
+            <div className="h-12 w-12 rounded-lg gradient-primary flex items-center justify-center mx-auto mb-4">
+              <ClipboardList className="h-6 w-6 text-white" />
+            </div>
+            <h2 className="text-xl font-bold">Let's get started</h2>
+            <p className="text-muted-foreground mt-1">
+              Please enter your contact information
+            </p>
+          </div>
+
+          <FormField
+            control={form.control}
+            name="respondentEmail"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Email Address *</FormLabel>
+                <FormControl>
+                  <Input
+                    type="email"
+                    placeholder="your@email.com"
+                    {...field}
+                    data-testid="input-email"
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="respondentName"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Name (Optional)</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="Your name"
+                    {...field}
+                    data-testid="input-name"
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+      );
+    }
+
+    if (currentStepData.type === "section") {
+      const { section } = currentStepData;
+      return (
+        <div className="space-y-6">
+          <div className="mb-6">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <FolderOpen className="h-5 w-5 text-primary" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold" data-testid="text-section-title">
+                  {section.title}
+                </h2>
+                {section.description && (
+                  <p className="text-muted-foreground text-sm">{section.description}</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-6">
+            {(section.questions || []).map((question, qIndex) => (
+              <div key={question.id} data-testid={`question-wrapper-${question.id}`}>
+                {renderQuestion(question)}
+                {qIndex < (section.questions?.length || 0) - 1 && (
+                  <Separator className="mt-6" />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (currentStepData.type === "questions") {
+      return (
+        <div className="space-y-6">
+          <div className="mb-6">
+            <h2 className="text-xl font-bold" data-testid="text-additional-questions">
+              Additional Questions
+            </h2>
+          </div>
+
+          <div className="space-y-6">
+            {currentStepData.questions.map((question, qIndex) => (
+              <div key={question.id} data-testid={`question-wrapper-${question.id}`}>
+                {renderQuestion(question)}
+                {qIndex < currentStepData.questions.length - 1 && (
+                  <Separator className="mt-6" />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <Card className="w-full max-w-2xl overflow-hidden" data-testid="card-survey-form">
@@ -352,69 +547,8 @@ export default function SurveyForm() {
         </div>
 
         <Form {...form}>
-          <form className="p-8">
-            {isContactStep ? (
-              <div className="space-y-6">
-                <div className="text-center mb-8">
-                  <div className="h-12 w-12 rounded-lg gradient-primary flex items-center justify-center mx-auto mb-4">
-                    <ClipboardList className="h-6 w-6 text-white" />
-                  </div>
-                  <h2 className="text-xl font-bold">Let's get started</h2>
-                  <p className="text-muted-foreground mt-1">
-                    Please enter your contact information
-                  </p>
-                </div>
-
-                <FormField
-                  control={form.control}
-                  name="respondentEmail"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Email Address *</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="email"
-                          placeholder="your@email.com"
-                          {...field}
-                          data-testid="input-email"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="respondentName"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Name (Optional)</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder="Your name"
-                          {...field}
-                          data-testid="input-name"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-            ) : currentQuestion ? (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-xl font-bold" data-testid="text-question">
-                    {currentQuestion.questionText}
-                    {currentQuestion.isRequired && (
-                      <span className="text-destructive ml-1">*</span>
-                    )}
-                  </h2>
-                </div>
-                {renderQuestion(currentQuestion)}
-              </div>
-            ) : null}
+          <form className="p-8 max-h-[60vh] overflow-y-auto">
+            {renderStepContent()}
           </form>
         </Form>
 

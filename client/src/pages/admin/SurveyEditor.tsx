@@ -36,11 +36,14 @@ import {
   GripVertical,
   Brain,
   Clock,
+  FolderPlus,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { LogoUploader } from "@/components/LogoUploader";
-import type { Survey, Question, QuestionType } from "@shared/schema";
+import type { Survey, Question, QuestionType, SurveySection, SectionWithQuestions } from "@shared/schema";
 
 const questionTypes: { value: QuestionType; label: string }[] = [
   { value: "text", label: "Short Text" },
@@ -49,6 +52,23 @@ const questionTypes: { value: QuestionType; label: string }[] = [
   { value: "multiple_choice", label: "Multiple Choice" },
   { value: "checkbox", label: "Checkboxes" },
 ];
+
+const questionSchema = z.object({
+  id: z.string().optional(),
+  questionText: z.string().min(1, "Question text is required"),
+  questionType: z.enum(["text", "textarea", "rating", "multiple_choice", "checkbox"]),
+  options: z.array(z.string()).optional(),
+  isRequired: z.boolean().default(true),
+  orderIndex: z.number(),
+});
+
+const sectionSchema = z.object({
+  id: z.string().optional(),
+  title: z.string().min(1, "Section title is required"),
+  description: z.string().optional(),
+  orderIndex: z.number(),
+  questions: z.array(questionSchema),
+});
 
 const surveyFormSchema = z.object({
   title: z.string().min(1, "Title is required"),
@@ -59,14 +79,8 @@ const surveyFormSchema = z.object({
   logoUrl: z.string().nullable().optional(),
   isActive: z.boolean().default(true),
   aiScoringEnabled: z.boolean().default(false),
-  questions: z.array(z.object({
-    id: z.string().optional(),
-    questionText: z.string().min(1, "Question text is required"),
-    questionType: z.enum(["text", "textarea", "rating", "multiple_choice", "checkbox"]),
-    options: z.array(z.string()).optional(),
-    isRequired: z.boolean().default(true),
-    orderIndex: z.number(),
-  })),
+  sections: z.array(sectionSchema),
+  questions: z.array(questionSchema), // Questions without a section
 });
 
 type SurveyFormValues = z.infer<typeof surveyFormSchema>;
@@ -76,8 +90,9 @@ export default function SurveyEditor() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const isEditing = !!id && id !== "new";
+  const [expandedSections, setExpandedSections] = useState<Record<number, boolean>>({});
 
-  const { data: survey, isLoading } = useQuery<Survey & { questions: Question[] }>({
+  const { data: survey, isLoading } = useQuery<Survey & { sections: SectionWithQuestions[]; questions: Question[] }>({
     queryKey: ["/api/surveys", id],
     enabled: isEditing,
   });
@@ -93,11 +108,17 @@ export default function SurveyEditor() {
       logoUrl: null,
       isActive: true,
       aiScoringEnabled: false,
+      sections: [],
       questions: [],
     },
   });
 
-  const { fields, append, remove, move } = useFieldArray({
+  const { fields: sectionFields, append: appendSection, remove: removeSection } = useFieldArray({
+    control: form.control,
+    name: "sections",
+  });
+
+  const { fields: questionFields, append: appendQuestion, remove: removeQuestion } = useFieldArray({
     control: form.control,
     name: "questions",
   });
@@ -113,6 +134,20 @@ export default function SurveyEditor() {
         logoUrl: survey.logoUrl,
         isActive: survey.isActive ?? true,
         aiScoringEnabled: survey.aiScoringEnabled ?? false,
+        sections: survey.sections?.map((s, i) => ({
+          id: s.id,
+          title: s.title,
+          description: s.description || "",
+          orderIndex: i,
+          questions: s.questions?.map((q, j) => ({
+            id: q.id,
+            questionText: q.questionText,
+            questionType: q.questionType,
+            options: q.options || [],
+            isRequired: q.isRequired ?? true,
+            orderIndex: j,
+          })) || [],
+        })) || [],
         questions: survey.questions?.map((q, i) => ({
           id: q.id,
           questionText: q.questionText,
@@ -122,16 +157,20 @@ export default function SurveyEditor() {
           orderIndex: i,
         })) || [],
       });
+      // Expand all sections by default when loading
+      const expanded: Record<number, boolean> = {};
+      survey.sections?.forEach((_, i) => { expanded[i] = true; });
+      setExpandedSections(expanded);
     }
   }, [survey, form]);
 
   const saveMutation = useMutation({
-    mutationFn: async (values: SurveyFormValues) => {
-      if (isEditing) {
-        return apiRequest("PATCH", `/api/surveys/${id}`, values);
-      } else {
-        return apiRequest("POST", "/api/surveys", values);
-      }
+    mutationFn: async (values: SurveyFormValues): Promise<Survey | null> => {
+      const method = isEditing ? "PATCH" : "POST";
+      const url = isEditing ? `/api/surveys/${id}` : "/api/surveys";
+      const response = await apiRequest(method, url, values);
+      if (!response.ok) return null;
+      return response.json();
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/surveys"] });
@@ -154,14 +193,51 @@ export default function SurveyEditor() {
     },
   });
 
-  const addQuestion = () => {
-    append({
+  const addSection = () => {
+    const newIndex = sectionFields.length;
+    appendSection({
+      title: "",
+      description: "",
+      orderIndex: newIndex,
+      questions: [],
+    });
+    setExpandedSections(prev => ({ ...prev, [newIndex]: true }));
+  };
+
+  const addQuestionToSection = (sectionIndex: number) => {
+    const currentQuestions = form.getValues(`sections.${sectionIndex}.questions`) || [];
+    form.setValue(`sections.${sectionIndex}.questions`, [
+      ...currentQuestions,
+      {
+        questionText: "",
+        questionType: "text" as QuestionType,
+        options: [],
+        isRequired: true,
+        orderIndex: currentQuestions.length,
+      },
+    ]);
+  };
+
+  const removeQuestionFromSection = (sectionIndex: number, questionIndex: number) => {
+    const currentQuestions = form.getValues(`sections.${sectionIndex}.questions`) || [];
+    form.setValue(
+      `sections.${sectionIndex}.questions`,
+      currentQuestions.filter((_, i) => i !== questionIndex)
+    );
+  };
+
+  const addStandaloneQuestion = () => {
+    appendQuestion({
       questionText: "",
       questionType: "text",
       options: [],
       isRequired: true,
-      orderIndex: fields.length,
+      orderIndex: questionFields.length,
     });
+  };
+
+  const toggleSection = (index: number) => {
+    setExpandedSections(prev => ({ ...prev, [index]: !prev[index] }));
   };
 
   const onSubmit = (values: SurveyFormValues) => {
@@ -200,8 +276,8 @@ export default function SurveyEditor() {
           </h1>
           <p className="text-muted-foreground">
             {isEditing
-              ? "Modify your survey settings and questions."
-              : "Set up your new survey with custom branding and questions."}
+              ? "Modify your survey settings, sections, and questions."
+              : "Set up your new survey with custom branding, sections, and questions."}
           </p>
         </div>
         <Button
@@ -327,14 +403,280 @@ export default function SurveyEditor() {
                 </div>
               </Card>
 
+              {/* Sections */}
               <Card className="p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="font-semibold">Questions</h2>
+                  <div>
+                    <h2 className="font-semibold">Sections</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Organize your questions into logical sections
+                    </p>
+                  </div>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={addQuestion}
+                    onClick={addSection}
+                    data-testid="button-add-section"
+                  >
+                    <FolderPlus className="h-4 w-4 mr-2" />
+                    Add Section
+                  </Button>
+                </div>
+
+                {sectionFields.length === 0 ? (
+                  <div className="text-center py-8 border-2 border-dashed rounded-lg">
+                    <p className="text-muted-foreground mb-4">
+                      No sections yet. Add sections to organize your questions.
+                    </p>
+                    <Button type="button" variant="outline" onClick={addSection}>
+                      <FolderPlus className="h-4 w-4 mr-2" />
+                      Add Section
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {sectionFields.map((section, sectionIndex) => (
+                      <Card
+                        key={section.id}
+                        className="border-2 border-primary/20"
+                        data-testid={`card-section-${sectionIndex}`}
+                      >
+                        <div
+                          className="flex items-center gap-3 p-4 cursor-pointer bg-muted/30"
+                          onClick={() => toggleSection(sectionIndex)}
+                        >
+                          <div className="cursor-move">
+                            <GripVertical className="h-5 w-5 text-muted-foreground" />
+                          </div>
+                          {expandedSections[sectionIndex] ? (
+                            <ChevronDown className="h-5 w-5 text-muted-foreground" />
+                          ) : (
+                            <ChevronRight className="h-5 w-5 text-muted-foreground" />
+                          )}
+                          <div className="flex-1">
+                            <span className="font-medium text-primary">
+                              Section {sectionIndex + 1}: {form.watch(`sections.${sectionIndex}.title`) || "Untitled"}
+                            </span>
+                            <span className="ml-2 text-sm text-muted-foreground">
+                              ({form.watch(`sections.${sectionIndex}.questions`)?.length || 0} questions)
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeSection(sectionIndex);
+                            }}
+                            data-testid={`button-delete-section-${sectionIndex}`}
+                          >
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                          </Button>
+                        </div>
+
+                        {expandedSections[sectionIndex] && (
+                          <div className="p-4 space-y-4 border-t">
+                            <div className="grid gap-4 md:grid-cols-2">
+                              <FormField
+                                control={form.control}
+                                name={`sections.${sectionIndex}.title`}
+                                render={({ field }) => (
+                                  <FormItem>
+                                    <FormLabel>Section Title</FormLabel>
+                                    <FormControl>
+                                      <Input
+                                        placeholder="e.g., Personal Information"
+                                        {...field}
+                                        data-testid={`input-section-title-${sectionIndex}`}
+                                      />
+                                    </FormControl>
+                                    <FormMessage />
+                                  </FormItem>
+                                )}
+                              />
+                              <FormField
+                                control={form.control}
+                                name={`sections.${sectionIndex}.description`}
+                                render={({ field }) => (
+                                  <FormItem>
+                                    <FormLabel>Section Description (optional)</FormLabel>
+                                    <FormControl>
+                                      <Input
+                                        placeholder="Brief description of this section..."
+                                        {...field}
+                                        data-testid={`input-section-description-${sectionIndex}`}
+                                      />
+                                    </FormControl>
+                                    <FormMessage />
+                                  </FormItem>
+                                )}
+                              />
+                            </div>
+
+                            <Separator />
+
+                            {/* Questions in this section */}
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between">
+                                <Label className="text-sm font-medium">Questions in this section</Label>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => addQuestionToSection(sectionIndex)}
+                                  data-testid={`button-add-question-section-${sectionIndex}`}
+                                >
+                                  <PlusCircle className="h-4 w-4 mr-2" />
+                                  Add Question
+                                </Button>
+                              </div>
+
+                              {(form.watch(`sections.${sectionIndex}.questions`) || []).length === 0 ? (
+                                <div className="text-center py-4 border border-dashed rounded-lg">
+                                  <p className="text-sm text-muted-foreground">
+                                    No questions in this section yet.
+                                  </p>
+                                </div>
+                              ) : (
+                                <div className="space-y-3">
+                                  {(form.watch(`sections.${sectionIndex}.questions`) || []).map((_, qIndex) => (
+                                    <Card
+                                      key={qIndex}
+                                      className="p-3 border-l-4 border-l-primary/50"
+                                      data-testid={`card-section-${sectionIndex}-question-${qIndex}`}
+                                    >
+                                      <div className="flex items-start gap-2">
+                                        <div className="pt-2 cursor-move">
+                                          <GripVertical className="h-4 w-4 text-muted-foreground" />
+                                        </div>
+                                        <div className="flex-1 space-y-3">
+                                          <div className="text-xs text-muted-foreground font-medium">
+                                            Q{qIndex + 1}
+                                          </div>
+                                          <FormField
+                                            control={form.control}
+                                            name={`sections.${sectionIndex}.questions.${qIndex}.questionText`}
+                                            render={({ field }) => (
+                                              <FormItem>
+                                                <FormControl>
+                                                  <Input
+                                                    placeholder="Enter your question..."
+                                                    {...field}
+                                                    data-testid={`input-section-${sectionIndex}-question-text-${qIndex}`}
+                                                  />
+                                                </FormControl>
+                                                <FormMessage />
+                                              </FormItem>
+                                            )}
+                                          />
+                                          <div className="grid grid-cols-2 gap-3">
+                                            <FormField
+                                              control={form.control}
+                                              name={`sections.${sectionIndex}.questions.${qIndex}.questionType`}
+                                              render={({ field }) => (
+                                                <FormItem>
+                                                  <FormLabel className="text-xs">Type</FormLabel>
+                                                  <Select
+                                                    onValueChange={field.onChange}
+                                                    value={field.value}
+                                                  >
+                                                    <FormControl>
+                                                      <SelectTrigger data-testid={`select-section-${sectionIndex}-question-type-${qIndex}`}>
+                                                        <SelectValue placeholder="Select type" />
+                                                      </SelectTrigger>
+                                                    </FormControl>
+                                                    <SelectContent>
+                                                      {questionTypes.map((type) => (
+                                                        <SelectItem key={type.value} value={type.value}>
+                                                          {type.label}
+                                                        </SelectItem>
+                                                      ))}
+                                                    </SelectContent>
+                                                  </Select>
+                                                </FormItem>
+                                              )}
+                                            />
+                                            <FormField
+                                              control={form.control}
+                                              name={`sections.${sectionIndex}.questions.${qIndex}.isRequired`}
+                                              render={({ field }) => (
+                                                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-2 mt-5">
+                                                  <FormLabel className="text-xs">Required</FormLabel>
+                                                  <FormControl>
+                                                    <Switch
+                                                      checked={field.value}
+                                                      onCheckedChange={field.onChange}
+                                                      data-testid={`switch-section-${sectionIndex}-required-${qIndex}`}
+                                                    />
+                                                  </FormControl>
+                                                </FormItem>
+                                              )}
+                                            />
+                                          </div>
+
+                                          {(form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "multiple_choice" ||
+                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "checkbox") && (
+                                            <FormField
+                                              control={form.control}
+                                              name={`sections.${sectionIndex}.questions.${qIndex}.options`}
+                                              render={({ field }) => (
+                                                <FormItem>
+                                                  <FormLabel className="text-xs">Options (one per line)</FormLabel>
+                                                  <FormControl>
+                                                    <Textarea
+                                                      placeholder="Option 1&#10;Option 2&#10;Option 3"
+                                                      value={(field.value || []).join("\n")}
+                                                      onChange={(e) => {
+                                                        const options = e.target.value.split("\n").filter(Boolean);
+                                                        field.onChange(options);
+                                                      }}
+                                                      data-testid={`textarea-section-${sectionIndex}-options-${qIndex}`}
+                                                    />
+                                                  </FormControl>
+                                                </FormItem>
+                                              )}
+                                            />
+                                          )}
+                                        </div>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          onClick={() => removeQuestionFromSection(sectionIndex, qIndex)}
+                                          data-testid={`button-delete-section-${sectionIndex}-question-${qIndex}`}
+                                        >
+                                          <Trash2 className="h-4 w-4 text-destructive" />
+                                        </Button>
+                                      </div>
+                                    </Card>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              {/* Standalone Questions (without section) */}
+              <Card className="p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h2 className="font-semibold">Additional Questions</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Questions that don't belong to any section
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={addStandaloneQuestion}
                     data-testid="button-add-question"
                   >
                     <PlusCircle className="h-4 w-4 mr-2" />
@@ -342,19 +684,15 @@ export default function SurveyEditor() {
                   </Button>
                 </div>
 
-                {fields.length === 0 ? (
-                  <div className="text-center py-8 border-2 border-dashed rounded-lg">
-                    <p className="text-muted-foreground mb-4">
-                      No questions yet. Add your first question.
+                {questionFields.length === 0 ? (
+                  <div className="text-center py-6 border-2 border-dashed rounded-lg">
+                    <p className="text-muted-foreground text-sm">
+                      No standalone questions. Add questions here or organize them in sections above.
                     </p>
-                    <Button type="button" variant="outline" onClick={addQuestion}>
-                      <PlusCircle className="h-4 w-4 mr-2" />
-                      Add Question
-                    </Button>
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {fields.map((field, index) => (
+                    {questionFields.map((field, index) => (
                       <Card
                         key={field.id}
                         className="p-4 border-l-4 border-l-primary"
@@ -459,7 +797,7 @@ export default function SurveyEditor() {
                             type="button"
                             variant="ghost"
                             size="icon"
-                            onClick={() => remove(index)}
+                            onClick={() => removeQuestion(index)}
                             data-testid={`button-delete-question-${index}`}
                           >
                             <Trash2 className="h-4 w-4 text-destructive" />
