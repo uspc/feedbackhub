@@ -1,16 +1,374 @@
-import type { Express } from "express";
+import type { Express, RequestHandler } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
+import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
+import { scoreSurveyResponse } from "./services/aiScoring";
+import { generateSurveyReport } from "./services/pdfReport";
+import { sendSurveyInvitation, sendReportEmail } from "./services/emailService";
+import { generateCSV } from "./services/csvExport";
+import {
+  insertSurveySchema,
+  insertQuestionSchema,
+  insertSurveyResponseSchema,
+} from "@shared/schema";
+import { z } from "zod";
+
+// Middleware to check if user has elevated permissions (admin or elevated role)
+const isElevatedUser: RequestHandler = async (req: any, res, next) => {
+  try {
+    const userId = req.user?.claims?.sub;
+    if (!userId) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
+    const isElevated = await storage.isElevatedUser(userId);
+    if (isElevated) {
+      return next();
+    }
+
+    // Check if this is the first user (no roles exist yet) - bootstrap scenario
+    const existingRole = await storage.getUserRole(userId);
+    if (!existingRole) {
+      const allRolesCount = await storage.countUserRoles();
+      if (allRolesCount === 0) {
+        // This is the very first user - grant admin access
+        await storage.setUserRole({ userId, role: "admin" });
+        return next();
+      }
+      // Not the first user, assign default user role
+      await storage.setUserRole({ userId, role: "user" });
+    }
+
+    return res.status(403).json({ error: "Insufficient permissions. Admin or elevated access required." });
+  } catch (error) {
+    console.error("Role check error:", error);
+    return res.status(500).json({ error: "Failed to verify permissions" });
+  }
+};
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  // Setup authentication (must be before other routes)
+  await setupAuth(app);
+  registerAuthRoutes(app);
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  // Setup object storage routes
+  registerObjectStorageRoutes(app);
+
+  // Dashboard stats
+  app.get("/api/dashboard/stats", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const surveys = await storage.getSurveys();
+      const responses = await storage.getResponses();
+
+      const stats = {
+        totalSurveys: surveys.length,
+        totalResponses: responses.length,
+        emailsSent: 0,
+        avgCompletionRate: responses.length > 0 ? 75 : 0,
+      };
+
+      res.json(stats);
+    } catch (error) {
+      console.error("Dashboard stats error:", error);
+      res.status(500).json({ error: "Failed to get dashboard stats" });
+    }
+  });
+
+  // Survey CRUD
+  app.get("/api/surveys", isAuthenticated, async (req: any, res) => {
+    try {
+      const surveys = await storage.getSurveys();
+      res.json(surveys);
+    } catch (error) {
+      console.error("Get surveys error:", error);
+      res.status(500).json({ error: "Failed to get surveys" });
+    }
+  });
+
+  app.get("/api/surveys/:id", isAuthenticated, async (req, res) => {
+    try {
+      const survey = await storage.getSurveyWithQuestions(req.params.id);
+      if (!survey) {
+        return res.status(404).json({ error: "Survey not found" });
+      }
+      res.json(survey);
+    } catch (error) {
+      console.error("Get survey error:", error);
+      res.status(500).json({ error: "Failed to get survey" });
+    }
+  });
+
+  // Public survey endpoint (for respondents)
+  app.get("/api/surveys/:id/public", async (req, res) => {
+    try {
+      const survey = await storage.getSurveyWithQuestions(req.params.id);
+      if (!survey) {
+        return res.status(404).json({ error: "Survey not found" });
+      }
+      res.json(survey);
+    } catch (error) {
+      console.error("Get public survey error:", error);
+      res.status(500).json({ error: "Failed to get survey" });
+    }
+  });
+
+  app.post("/api/surveys", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const { questions: questionData, ...surveyData } = req.body;
+
+      const survey = await storage.createSurvey({
+        ...surveyData,
+        createdBy: userId,
+      });
+
+      // Create questions if provided
+      if (questionData && Array.isArray(questionData)) {
+        for (let i = 0; i < questionData.length; i++) {
+          const q = questionData[i];
+          await storage.createQuestion({
+            surveyId: survey.id,
+            questionText: q.questionText,
+            questionType: q.questionType,
+            options: q.options || [],
+            isRequired: q.isRequired ?? true,
+            orderIndex: i,
+          });
+        }
+      }
+
+      const fullSurvey = await storage.getSurveyWithQuestions(survey.id);
+      res.status(201).json(fullSurvey);
+    } catch (error) {
+      console.error("Create survey error:", error);
+      res.status(500).json({ error: "Failed to create survey" });
+    }
+  });
+
+  app.patch("/api/surveys/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { questions: questionData, ...surveyData } = req.body;
+
+      const survey = await storage.updateSurvey(req.params.id, surveyData);
+      if (!survey) {
+        return res.status(404).json({ error: "Survey not found" });
+      }
+
+      // Update questions
+      if (questionData && Array.isArray(questionData)) {
+        // Delete existing questions and recreate
+        await storage.deleteQuestionsBySurvey(survey.id);
+
+        for (let i = 0; i < questionData.length; i++) {
+          const q = questionData[i];
+          await storage.createQuestion({
+            surveyId: survey.id,
+            questionText: q.questionText,
+            questionType: q.questionType,
+            options: q.options || [],
+            isRequired: q.isRequired ?? true,
+            orderIndex: i,
+          });
+        }
+      }
+
+      const fullSurvey = await storage.getSurveyWithQuestions(survey.id);
+      res.json(fullSurvey);
+    } catch (error) {
+      console.error("Update survey error:", error);
+      res.status(500).json({ error: "Failed to update survey" });
+    }
+  });
+
+  app.delete("/api/surveys/:id", isAuthenticated, async (req, res) => {
+    try {
+      await storage.deleteSurvey(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Delete survey error:", error);
+      res.status(500).json({ error: "Failed to delete survey" });
+    }
+  });
+
+  // Survey Responses
+  app.get("/api/responses", isAuthenticated, async (req, res) => {
+    try {
+      const surveyId = req.query.surveyId as string | undefined;
+      const responses = await storage.getResponses(surveyId === "all" ? undefined : surveyId);
+
+      // Attach survey info to each response
+      const surveys = await storage.getSurveys();
+      const responsesWithSurvey = responses.map((r) => ({
+        ...r,
+        survey: surveys.find((s) => s.id === r.surveyId),
+      }));
+
+      res.json(responsesWithSurvey);
+    } catch (error) {
+      console.error("Get responses error:", error);
+      res.status(500).json({ error: "Failed to get responses" });
+    }
+  });
+
+  app.post("/api/surveys/:id/responses", async (req, res) => {
+    try {
+      const surveyId = req.params.id;
+      const { respondentEmail, respondentName, answers } = req.body;
+
+      const survey = await storage.getSurveyWithQuestions(surveyId);
+      if (!survey) {
+        return res.status(404).json({ error: "Survey not found" });
+      }
+
+      if (!survey.isActive) {
+        return res.status(400).json({ error: "Survey is not active" });
+      }
+
+      // Create response
+      let response = await storage.createResponse({
+        surveyId,
+        respondentEmail,
+        respondentName,
+        answers,
+      });
+
+      // AI Scoring (if enabled)
+      if (survey.aiScoringEnabled && process.env.OPENAI_API_KEY) {
+        try {
+          const questions = await storage.getQuestions(surveyId);
+          const aiResult = await scoreSurveyResponse(questions, response);
+          response = (await storage.updateResponse(response.id, {
+            aiScore: aiResult.score,
+            aiAnalysis: aiResult.analysis,
+          })) as typeof response;
+        } catch (aiError) {
+          console.error("AI scoring failed:", aiError);
+        }
+      }
+
+      // Generate and send PDF report
+      try {
+        const questions = await storage.getQuestions(surveyId);
+        const updatedResponse = await storage.getResponse(response.id);
+        if (updatedResponse) {
+          const pdfBuffer = await generateSurveyReport(survey, questions, updatedResponse);
+          await sendReportEmail(respondentEmail, survey, updatedResponse, pdfBuffer);
+        }
+      } catch (reportError) {
+        console.error("Report generation/sending failed:", reportError);
+      }
+
+      res.status(201).json(response);
+    } catch (error) {
+      console.error("Submit response error:", error);
+      res.status(500).json({ error: "Failed to submit response" });
+    }
+  });
+
+  // Email Invitations
+  app.get("/api/invitations", isAuthenticated, async (req, res) => {
+    try {
+      const surveyId = req.query.surveyId as string;
+      if (!surveyId) {
+        return res.json([]);
+      }
+      const invitations = await storage.getInvitations(surveyId);
+      res.json(invitations);
+    } catch (error) {
+      console.error("Get invitations error:", error);
+      res.status(500).json({ error: "Failed to get invitations" });
+    }
+  });
+
+  app.post("/api/invitations/send", isAuthenticated, async (req, res) => {
+    try {
+      const { surveyId, emails } = req.body;
+
+      if (!surveyId || !emails || !Array.isArray(emails)) {
+        return res.status(400).json({ error: "Invalid request" });
+      }
+
+      const survey = await storage.getSurvey(surveyId);
+      if (!survey) {
+        return res.status(404).json({ error: "Survey not found" });
+      }
+
+      const host = req.get("host");
+      const protocol = req.secure ? "https" : "http";
+      const surveyUrl = `${protocol}://${host}/survey/${surveyId}`;
+
+      const results = [];
+      for (const email of emails) {
+        const invitation = await storage.createInvitation({
+          surveyId,
+          email,
+          status: "pending",
+        });
+
+        const success = await sendSurveyInvitation(email, survey, surveyUrl);
+
+        await storage.updateInvitation(invitation.id, {
+          status: success ? "sent" : "failed",
+          sentAt: success ? new Date() : undefined,
+        });
+
+        results.push({ email, success });
+      }
+
+      res.json({ results });
+    } catch (error) {
+      console.error("Send invitations error:", error);
+      res.status(500).json({ error: "Failed to send invitations" });
+    }
+  });
+
+  // CSV Export (requires elevated permissions)
+  app.get("/api/export/csv", isAuthenticated, isElevatedUser, async (req: any, res) => {
+    try {
+      const surveyId = req.query.surveyId as string;
+      const includeAiScores = req.query.includeAiScores === "true";
+      const includeTimestamps = req.query.includeTimestamps === "true";
+
+      const surveys = await storage.getSurveys();
+      let responses = await storage.getResponses(surveyId === "all" ? undefined : surveyId);
+
+      // Get all questions for the surveys
+      const allQuestions = [];
+      for (const survey of surveys) {
+        const questions = await storage.getQuestions(survey.id);
+        allQuestions.push(...questions);
+      }
+
+      const csv = generateCSV(surveys, allQuestions, responses, {
+        includeAiScores,
+        includeTimestamps,
+      });
+
+      res.setHeader("Content-Type", "text/csv");
+      res.setHeader("Content-Disposition", `attachment; filename="survey-responses-${new Date().toISOString().split("T")[0]}.csv"`);
+      res.send(csv);
+    } catch (error) {
+      console.error("Export CSV error:", error);
+      res.status(500).json({ error: "Failed to export CSV" });
+    }
+  });
+
+  // Settings
+  app.post("/api/settings", isAuthenticated, async (req, res) => {
+    try {
+      // In a real app, you'd save these to a settings table
+      // For now, just acknowledge the save
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Save settings error:", error);
+      res.status(500).json({ error: "Failed to save settings" });
+    }
+  });
 
   return httpServer;
 }

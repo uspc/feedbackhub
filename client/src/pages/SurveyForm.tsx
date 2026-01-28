@@ -1,0 +1,454 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useParams, useLocation } from "wouter";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Send,
+  Star,
+  AlertCircle,
+  ClipboardList,
+} from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import type { SurveyWithQuestions, Question } from "@shared/schema";
+
+const responseFormSchema = z.object({
+  respondentEmail: z.string().email("Please enter a valid email address"),
+  respondentName: z.string().optional(),
+  answers: z.record(z.union([z.string(), z.array(z.string()), z.number()])),
+});
+
+type ResponseFormValues = z.infer<typeof responseFormSchema>;
+
+function RatingInput({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="flex gap-2">
+      {[1, 2, 3, 4, 5].map((rating) => (
+        <button
+          key={rating}
+          type="button"
+          onClick={() => onChange(rating)}
+          className={`p-2 rounded-lg transition-all ${
+            value >= rating
+              ? "text-yellow-500 scale-110"
+              : "text-muted-foreground hover:text-yellow-400"
+          }`}
+          data-testid={`rating-star-${rating}`}
+        >
+          <Star
+            className={`h-8 w-8 ${value >= rating ? "fill-current" : ""}`}
+          />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function SurveyForm() {
+  const { id } = useParams<{ id: string }>();
+  const [, setLocation] = useLocation();
+  const [currentStep, setCurrentStep] = useState(0);
+  const { toast } = useToast();
+
+  const { data: survey, isLoading, error } = useQuery<SurveyWithQuestions>({
+    queryKey: ["/api/surveys", id, "public"],
+  });
+
+  const form = useForm<ResponseFormValues>({
+    resolver: zodResolver(responseFormSchema),
+    defaultValues: {
+      respondentEmail: "",
+      respondentName: "",
+      answers: {},
+    },
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: async (values: ResponseFormValues) => {
+      return apiRequest("POST", `/api/surveys/${id}/responses`, values);
+    },
+    onSuccess: () => {
+      setLocation(`/survey/${id}/success`);
+    },
+    onError: () => {
+      toast({
+        title: "Submission failed",
+        description: "There was an error submitting your response. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <Card className="w-full max-w-2xl p-8">
+          <div className="space-y-6">
+            <Skeleton className="h-2 w-full" />
+            <Skeleton className="h-8 w-3/4" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <div className="flex justify-between">
+              <Skeleton className="h-10 w-24" />
+              <Skeleton className="h-10 w-24" />
+            </div>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  if (error || !survey || !survey.isActive) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <Card className="w-full max-w-md p-8 text-center">
+          <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
+          <h1 className="text-xl font-bold mb-2">Survey Unavailable</h1>
+          <p className="text-muted-foreground">
+            This survey is not available or no longer accepting responses.
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
+  const questions = survey.questions || [];
+  const totalSteps = questions.length + 1;
+  const progress = ((currentStep + 1) / totalSteps) * 100;
+  const isContactStep = currentStep === 0;
+  const currentQuestion = isContactStep ? null : questions[currentStep - 1];
+
+  const canProceed = () => {
+    if (isContactStep) {
+      const email = form.getValues("respondentEmail");
+      return email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    }
+    if (currentQuestion?.isRequired) {
+      const answer = form.getValues(`answers.${currentQuestion.id}`);
+      if (Array.isArray(answer)) {
+        return answer.length > 0;
+      }
+      return !!answer || answer === 0;
+    }
+    return true;
+  };
+
+  const handleNext = () => {
+    if (currentStep < totalSteps - 1) {
+      setCurrentStep(currentStep + 1);
+    } else {
+      form.handleSubmit((values) => submitMutation.mutate(values))();
+    }
+  };
+
+  const handleBack = () => {
+    if (currentStep > 0) {
+      setCurrentStep(currentStep - 1);
+    }
+  };
+
+  const renderQuestion = (question: Question) => {
+    switch (question.questionType) {
+      case "text":
+        return (
+          <FormField
+            control={form.control}
+            name={`answers.${question.id}`}
+            render={({ field }) => (
+              <FormItem>
+                <FormControl>
+                  <Input
+                    placeholder="Your answer..."
+                    {...field}
+                    value={field.value as string || ""}
+                    data-testid={`input-answer-${question.id}`}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        );
+
+      case "textarea":
+        return (
+          <FormField
+            control={form.control}
+            name={`answers.${question.id}`}
+            render={({ field }) => (
+              <FormItem>
+                <FormControl>
+                  <Textarea
+                    placeholder="Your detailed answer..."
+                    className="min-h-[120px]"
+                    {...field}
+                    value={field.value as string || ""}
+                    data-testid={`textarea-answer-${question.id}`}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        );
+
+      case "rating":
+        return (
+          <FormField
+            control={form.control}
+            name={`answers.${question.id}`}
+            render={({ field }) => (
+              <FormItem>
+                <FormControl>
+                  <RatingInput
+                    value={field.value as number || 0}
+                    onChange={field.onChange}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        );
+
+      case "multiple_choice":
+        return (
+          <FormField
+            control={form.control}
+            name={`answers.${question.id}`}
+            render={({ field }) => (
+              <FormItem>
+                <FormControl>
+                  <RadioGroup
+                    onValueChange={field.onChange}
+                    value={field.value as string || ""}
+                    className="space-y-3"
+                  >
+                    {(question.options || []).map((option, i) => (
+                      <div
+                        key={i}
+                        className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer"
+                      >
+                        <RadioGroupItem
+                          value={option}
+                          id={`${question.id}-${i}`}
+                          data-testid={`radio-${question.id}-${i}`}
+                        />
+                        <Label
+                          htmlFor={`${question.id}-${i}`}
+                          className="flex-1 cursor-pointer"
+                        >
+                          {option}
+                        </Label>
+                      </div>
+                    ))}
+                  </RadioGroup>
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        );
+
+      case "checkbox":
+        return (
+          <FormField
+            control={form.control}
+            name={`answers.${question.id}`}
+            render={({ field }) => (
+              <FormItem>
+                <FormControl>
+                  <div className="space-y-3">
+                    {(question.options || []).map((option, i) => {
+                      const values = (field.value as string[]) || [];
+                      const isChecked = values.includes(option);
+                      return (
+                        <div
+                          key={i}
+                          className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer"
+                        >
+                          <Checkbox
+                            id={`${question.id}-${i}`}
+                            checked={isChecked}
+                            onCheckedChange={(checked) => {
+                              if (checked) {
+                                field.onChange([...values, option]);
+                              } else {
+                                field.onChange(values.filter((v) => v !== option));
+                              }
+                            }}
+                            data-testid={`checkbox-${question.id}-${i}`}
+                          />
+                          <Label
+                            htmlFor={`${question.id}-${i}`}
+                            className="flex-1 cursor-pointer"
+                          >
+                            {option}
+                          </Label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        );
+
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+      <Card className="w-full max-w-2xl overflow-hidden" data-testid="card-survey-form">
+        {survey.logoUrl && (
+          <div className="p-4 bg-muted/30 border-b flex justify-center">
+            <img
+              src={survey.logoUrl}
+              alt="Company logo"
+              className="h-10 object-contain"
+            />
+          </div>
+        )}
+
+        <div className="p-6 border-b">
+          <div className="flex items-center justify-between mb-2 text-sm text-muted-foreground">
+            <span>
+              Step {currentStep + 1} of {totalSteps}
+            </span>
+            <span>{Math.round(progress)}% complete</span>
+          </div>
+          <Progress value={progress} className="h-2" />
+        </div>
+
+        <Form {...form}>
+          <form className="p-8">
+            {isContactStep ? (
+              <div className="space-y-6">
+                <div className="text-center mb-8">
+                  <div className="h-12 w-12 rounded-lg gradient-primary flex items-center justify-center mx-auto mb-4">
+                    <ClipboardList className="h-6 w-6 text-white" />
+                  </div>
+                  <h2 className="text-xl font-bold">Let's get started</h2>
+                  <p className="text-muted-foreground mt-1">
+                    Please enter your contact information
+                  </p>
+                </div>
+
+                <FormField
+                  control={form.control}
+                  name="respondentEmail"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Email Address *</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="email"
+                          placeholder="your@email.com"
+                          {...field}
+                          data-testid="input-email"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="respondentName"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Name (Optional)</FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder="Your name"
+                          {...field}
+                          data-testid="input-name"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            ) : currentQuestion ? (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-xl font-bold" data-testid="text-question">
+                    {currentQuestion.questionText}
+                    {currentQuestion.isRequired && (
+                      <span className="text-destructive ml-1">*</span>
+                    )}
+                  </h2>
+                </div>
+                {renderQuestion(currentQuestion)}
+              </div>
+            ) : null}
+          </form>
+        </Form>
+
+        <div className="p-6 border-t bg-muted/30 flex items-center justify-between">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={handleBack}
+            disabled={currentStep === 0}
+            data-testid="button-back"
+          >
+            <ArrowLeft className="h-4 w-4 mr-2" />
+            Back
+          </Button>
+          <Button
+            type="button"
+            onClick={handleNext}
+            disabled={!canProceed() || submitMutation.isPending}
+            data-testid="button-next"
+          >
+            {currentStep === totalSteps - 1 ? (
+              <>
+                {submitMutation.isPending ? "Submitting..." : "Submit"}
+                <Send className="h-4 w-4 ml-2" />
+              </>
+            ) : (
+              <>
+                Next
+                <ArrowRight className="h-4 w-4 ml-2" />
+              </>
+            )}
+          </Button>
+        </div>
+      </Card>
+    </div>
+  );
+}

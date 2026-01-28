@@ -1,18 +1,144 @@
-import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { sql, relations } from "drizzle-orm";
+import { pgTable, text, varchar, boolean, timestamp, integer, jsonb, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const users = pgTable("users", {
+// Re-export auth models
+export * from "./models/auth";
+
+// Surveys table - each survey can have custom branding
+export const surveys = pgTable("surveys", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  introductionTitle: text("introduction_title"),
+  introductionText: text("introduction_text"),
+  estimatedTime: integer("estimated_time").default(5),
+  logoUrl: text("logo_url"),
+  isActive: boolean("is_active").default(true),
+  aiScoringEnabled: boolean("ai_scoring_enabled").default(false),
+  createdBy: varchar("created_by").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+// Question types enum values
+export const questionTypes = ["text", "textarea", "rating", "multiple_choice", "checkbox"] as const;
+export type QuestionType = typeof questionTypes[number];
+
+// Questions table
+export const questions = pgTable("questions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  surveyId: varchar("survey_id").notNull().references(() => surveys.id, { onDelete: "cascade" }),
+  questionText: text("question_text").notNull(),
+  questionType: text("question_type").notNull().$type<QuestionType>(),
+  options: jsonb("options").$type<string[]>(),
+  isRequired: boolean("is_required").default(true),
+  orderIndex: integer("order_index").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
-export type User = typeof users.$inferSelect;
+// Survey responses table
+export const surveyResponses = pgTable("survey_responses", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  surveyId: varchar("survey_id").notNull().references(() => surveys.id, { onDelete: "cascade" }),
+  respondentEmail: text("respondent_email").notNull(),
+  respondentName: text("respondent_name"),
+  answers: jsonb("answers").$type<Record<string, string | string[] | number>>().notNull(),
+  aiScore: integer("ai_score"),
+  aiAnalysis: text("ai_analysis"),
+  completedAt: timestamp("completed_at").defaultNow(),
+}, (table) => [
+  index("idx_response_survey").on(table.surveyId),
+  index("idx_response_email").on(table.respondentEmail),
+]);
+
+// Email invitations table
+export const emailInvitations = pgTable("email_invitations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  surveyId: varchar("survey_id").notNull().references(() => surveys.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  sentAt: timestamp("sent_at"),
+  status: text("status").default("pending").$type<"pending" | "sent" | "failed">(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// User roles for admin access
+export const userRoles = pgTable("user_roles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  role: text("role").notNull().default("user").$type<"user" | "admin" | "elevated">(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Relations
+export const surveysRelations = relations(surveys, ({ many }) => ({
+  questions: many(questions),
+  responses: many(surveyResponses),
+  invitations: many(emailInvitations),
+}));
+
+export const questionsRelations = relations(questions, ({ one }) => ({
+  survey: one(surveys, {
+    fields: [questions.surveyId],
+    references: [surveys.id],
+  }),
+}));
+
+export const surveyResponsesRelations = relations(surveyResponses, ({ one }) => ({
+  survey: one(surveys, {
+    fields: [surveyResponses.surveyId],
+    references: [surveys.id],
+  }),
+}));
+
+export const emailInvitationsRelations = relations(emailInvitations, ({ one }) => ({
+  survey: one(surveys, {
+    fields: [emailInvitations.surveyId],
+    references: [surveys.id],
+  }),
+}));
+
+// Insert schemas
+export const insertSurveySchema = createInsertSchema(surveys).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertQuestionSchema = createInsertSchema(questions).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertSurveyResponseSchema = createInsertSchema(surveyResponses).omit({
+  id: true,
+  completedAt: true,
+});
+
+export const insertEmailInvitationSchema = createInsertSchema(emailInvitations).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertUserRoleSchema = createInsertSchema(userRoles).omit({
+  id: true,
+  createdAt: true,
+});
+
+// Types
+export type Survey = typeof surveys.$inferSelect;
+export type InsertSurvey = z.infer<typeof insertSurveySchema>;
+export type Question = typeof questions.$inferSelect;
+export type InsertQuestion = z.infer<typeof insertQuestionSchema>;
+export type SurveyResponse = typeof surveyResponses.$inferSelect;
+export type InsertSurveyResponse = z.infer<typeof insertSurveyResponseSchema>;
+export type EmailInvitation = typeof emailInvitations.$inferSelect;
+export type InsertEmailInvitation = z.infer<typeof insertEmailInvitationSchema>;
+export type UserRole = typeof userRoles.$inferSelect;
+export type InsertUserRole = z.infer<typeof insertUserRoleSchema>;
+
+// Survey with questions type
+export type SurveyWithQuestions = Survey & {
+  questions: Question[];
+};

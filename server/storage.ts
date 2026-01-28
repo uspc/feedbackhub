@@ -1,38 +1,227 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import {
+  surveys,
+  questions,
+  surveyResponses,
+  emailInvitations,
+  userRoles,
+  type Survey,
+  type InsertSurvey,
+  type Question,
+  type InsertQuestion,
+  type SurveyResponse,
+  type InsertSurveyResponse,
+  type EmailInvitation,
+  type InsertEmailInvitation,
+  type UserRole,
+  type InsertUserRole,
+  type SurveyWithQuestions,
+} from "@shared/schema";
+import { db } from "./db";
+import { eq, desc, and, inArray } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  // Surveys
+  getSurvey(id: string): Promise<Survey | undefined>;
+  getSurveyWithQuestions(id: string): Promise<SurveyWithQuestions | undefined>;
+  getSurveys(createdBy?: string): Promise<Survey[]>;
+  createSurvey(survey: InsertSurvey): Promise<Survey>;
+  updateSurvey(id: string, survey: Partial<InsertSurvey>): Promise<Survey | undefined>;
+  deleteSurvey(id: string): Promise<boolean>;
+
+  // Questions
+  getQuestions(surveyId: string): Promise<Question[]>;
+  createQuestion(question: InsertQuestion): Promise<Question>;
+  updateQuestion(id: string, question: Partial<InsertQuestion>): Promise<Question | undefined>;
+  deleteQuestion(id: string): Promise<boolean>;
+  deleteQuestionsBySurvey(surveyId: string): Promise<boolean>;
+
+  // Responses
+  getResponse(id: string): Promise<SurveyResponse | undefined>;
+  getResponses(surveyId?: string): Promise<SurveyResponse[]>;
+  createResponse(response: InsertSurveyResponse): Promise<SurveyResponse>;
+  updateResponse(id: string, response: Partial<InsertSurveyResponse>): Promise<SurveyResponse | undefined>;
+
+  // Email Invitations
+  getInvitations(surveyId: string): Promise<EmailInvitation[]>;
+  createInvitation(invitation: InsertEmailInvitation): Promise<EmailInvitation>;
+  updateInvitation(id: string, invitation: Partial<InsertEmailInvitation>): Promise<EmailInvitation | undefined>;
+
+  // User Roles
+  getUserRole(userId: string): Promise<UserRole | undefined>;
+  setUserRole(role: InsertUserRole): Promise<UserRole>;
+  isElevatedUser(userId: string): Promise<boolean>;
+  countUserRoles(): Promise<number>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  // Surveys
+  async getSurvey(id: string): Promise<Survey | undefined> {
+    const [survey] = await db.select().from(surveys).where(eq(surveys.id, id));
+    return survey;
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getSurveyWithQuestions(id: string): Promise<SurveyWithQuestions | undefined> {
+    const [survey] = await db.select().from(surveys).where(eq(surveys.id, id));
+    if (!survey) return undefined;
+
+    const surveyQuestions = await db
+      .select()
+      .from(questions)
+      .where(eq(questions.surveyId, id))
+      .orderBy(questions.orderIndex);
+
+    return { ...survey, questions: surveyQuestions };
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async getSurveys(createdBy?: string): Promise<Survey[]> {
+    if (createdBy) {
+      return db
+        .select()
+        .from(surveys)
+        .where(eq(surveys.createdBy, createdBy))
+        .orderBy(desc(surveys.createdAt));
+    }
+    return db.select().from(surveys).orderBy(desc(surveys.createdAt));
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async createSurvey(survey: InsertSurvey): Promise<Survey> {
+    const [created] = await db.insert(surveys).values(survey).returning();
+    return created;
+  }
+
+  async updateSurvey(id: string, survey: Partial<InsertSurvey>): Promise<Survey | undefined> {
+    const [updated] = await db
+      .update(surveys)
+      .set({ ...survey, updatedAt: new Date() })
+      .where(eq(surveys.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteSurvey(id: string): Promise<boolean> {
+    const result = await db.delete(surveys).where(eq(surveys.id, id));
+    return true;
+  }
+
+  // Questions
+  async getQuestions(surveyId: string): Promise<Question[]> {
+    return db
+      .select()
+      .from(questions)
+      .where(eq(questions.surveyId, surveyId))
+      .orderBy(questions.orderIndex);
+  }
+
+  async createQuestion(question: InsertQuestion): Promise<Question> {
+    const [created] = await db.insert(questions).values(question).returning();
+    return created;
+  }
+
+  async updateQuestion(id: string, question: Partial<InsertQuestion>): Promise<Question | undefined> {
+    const [updated] = await db
+      .update(questions)
+      .set(question)
+      .where(eq(questions.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteQuestion(id: string): Promise<boolean> {
+    await db.delete(questions).where(eq(questions.id, id));
+    return true;
+  }
+
+  async deleteQuestionsBySurvey(surveyId: string): Promise<boolean> {
+    await db.delete(questions).where(eq(questions.surveyId, surveyId));
+    return true;
+  }
+
+  // Responses
+  async getResponse(id: string): Promise<SurveyResponse | undefined> {
+    const [response] = await db
+      .select()
+      .from(surveyResponses)
+      .where(eq(surveyResponses.id, id));
+    return response;
+  }
+
+  async getResponses(surveyId?: string): Promise<SurveyResponse[]> {
+    if (surveyId) {
+      return db
+        .select()
+        .from(surveyResponses)
+        .where(eq(surveyResponses.surveyId, surveyId))
+        .orderBy(desc(surveyResponses.completedAt));
+    }
+    return db.select().from(surveyResponses).orderBy(desc(surveyResponses.completedAt));
+  }
+
+  async createResponse(response: InsertSurveyResponse): Promise<SurveyResponse> {
+    const [created] = await db.insert(surveyResponses).values(response).returning();
+    return created;
+  }
+
+  async updateResponse(id: string, response: Partial<InsertSurveyResponse>): Promise<SurveyResponse | undefined> {
+    const [updated] = await db
+      .update(surveyResponses)
+      .set(response)
+      .where(eq(surveyResponses.id, id))
+      .returning();
+    return updated;
+  }
+
+  // Email Invitations
+  async getInvitations(surveyId: string): Promise<EmailInvitation[]> {
+    return db
+      .select()
+      .from(emailInvitations)
+      .where(eq(emailInvitations.surveyId, surveyId))
+      .orderBy(desc(emailInvitations.createdAt));
+  }
+
+  async createInvitation(invitation: InsertEmailInvitation): Promise<EmailInvitation> {
+    const [created] = await db.insert(emailInvitations).values(invitation).returning();
+    return created;
+  }
+
+  async updateInvitation(id: string, invitation: Partial<InsertEmailInvitation>): Promise<EmailInvitation | undefined> {
+    const [updated] = await db
+      .update(emailInvitations)
+      .set(invitation)
+      .where(eq(emailInvitations.id, id))
+      .returning();
+    return updated;
+  }
+
+  // User Roles
+  async getUserRole(userId: string): Promise<UserRole | undefined> {
+    const [role] = await db.select().from(userRoles).where(eq(userRoles.userId, userId));
+    return role;
+  }
+
+  async setUserRole(role: InsertUserRole): Promise<UserRole> {
+    const existing = await this.getUserRole(role.userId);
+    if (existing) {
+      const [updated] = await db
+        .update(userRoles)
+        .set(role)
+        .where(eq(userRoles.userId, role.userId))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(userRoles).values(role).returning();
+    return created;
+  }
+
+  async isElevatedUser(userId: string): Promise<boolean> {
+    const role = await this.getUserRole(userId);
+    return role?.role === "admin" || role?.role === "elevated";
+  }
+
+  async countUserRoles(): Promise<number> {
+    const result = await db.select().from(userRoles);
+    return result.length;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
