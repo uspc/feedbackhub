@@ -93,10 +93,14 @@ export const surveyResponses = pgTable("survey_responses", {
   answers: jsonb("answers").$type<Record<string, string | string[] | number | Record<string, string | string[]>>>().notNull(),
   aiScore: integer("ai_score"),
   aiAnalysis: text("ai_analysis"),
+  status: text("status").default("completed").$type<"draft" | "completed">(),
+  invitationToken: varchar("invitation_token"),
+  currentStep: integer("current_step").default(0),
   completedAt: timestamp("completed_at").defaultNow(),
 }, (table) => [
   index("idx_response_survey").on(table.surveyId),
   index("idx_response_email").on(table.respondentEmail),
+  index("idx_response_token").on(table.invitationToken),
 ]);
 
 // Email invitations table

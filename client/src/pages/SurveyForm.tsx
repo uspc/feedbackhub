@@ -125,6 +125,58 @@ export default function SurveyForm() {
     }
   }, [validatedEmail, form]);
 
+  // Load existing draft after PIN validation
+  const loadExistingDraft = async () => {
+    if (!token) return;
+    
+    try {
+      const response = await fetch(`/api/surveys/${id}/draft?token=${token}`);
+      const data = await response.json();
+      
+      if (data.draft) {
+        // Restore form values from draft
+        if (data.draft.name) {
+          form.setValue("respondentName", data.draft.name);
+        }
+        if (data.draft.answers && Object.keys(data.draft.answers).length > 0) {
+          form.setValue("answers", data.draft.answers);
+        }
+        if (data.draft.currentStep > 0) {
+          setCurrentStep(data.draft.currentStep);
+        }
+        toast({
+          title: "Draft Restored",
+          description: "Your previous progress has been loaded.",
+        });
+      }
+    } catch (err) {
+      console.error("Failed to load draft:", err);
+    }
+  };
+
+  // Save draft progress
+  const saveDraftProgress = async (step: number) => {
+    if (!token || !accessGranted) return;
+    
+    const values = form.getValues();
+    
+    try {
+      await fetch(`/api/surveys/${id}/draft`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          email: values.respondentEmail,
+          name: values.respondentName || "",
+          answers: values.answers || {},
+          currentStep: step,
+        }),
+      });
+    } catch (err) {
+      console.error("Failed to save draft:", err);
+    }
+  };
+
   const handlePinValidation = async () => {
     if (!pinInput || pinInput.length !== 6) {
       setPinError("Please enter a 6-digit PIN");
@@ -146,6 +198,10 @@ export default function SurveyForm() {
       if (response.ok && data.valid) {
         setAccessGranted(true);
         setValidatedEmail(data.email);
+        
+        // Load any existing draft after successful validation
+        setTimeout(loadExistingDraft, 100);
+        
         toast({
           title: "Access Granted",
           description: "You can now proceed with the survey.",
@@ -407,7 +463,10 @@ export default function SurveyForm() {
 
   const handleNext = () => {
     if (currentStep < totalSteps - 1) {
-      setCurrentStep(currentStep + 1);
+      const nextStep = currentStep + 1;
+      setCurrentStep(nextStep);
+      // Save draft progress for token-authenticated users
+      saveDraftProgress(nextStep);
     } else {
       form.handleSubmit((values) => submitMutation.mutate(values))();
     }

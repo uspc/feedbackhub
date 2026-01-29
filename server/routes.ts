@@ -154,6 +154,75 @@ export async function registerRoutes(
     }
   });
 
+  // Get draft response by token
+  app.get("/api/surveys/:id/draft", async (req, res) => {
+    try {
+      const { token } = req.query;
+      const surveyId = req.params.id;
+
+      if (!token || typeof token !== "string") {
+        return res.status(400).json({ error: "Token is required" });
+      }
+
+      const response = await storage.getResponseByToken(surveyId, token);
+      
+      if (!response) {
+        return res.json({ draft: null });
+      }
+
+      res.json({ 
+        draft: {
+          email: response.respondentEmail,
+          name: response.respondentName,
+          answers: response.answers,
+          currentStep: response.currentStep || 0,
+          status: response.status,
+        }
+      });
+    } catch (error) {
+      console.error("Get draft error:", error);
+      res.status(500).json({ error: "Failed to get draft" });
+    }
+  });
+
+  // Save draft response
+  app.post("/api/surveys/:id/draft", async (req, res) => {
+    try {
+      const { token, email, name, answers, currentStep } = req.body;
+      const surveyId = req.params.id;
+
+      if (!token) {
+        return res.status(400).json({ error: "Token is required" });
+      }
+
+      if (!email) {
+        return res.status(400).json({ error: "Email is required" });
+      }
+
+      // Verify token is valid for this survey
+      const invitation = await storage.getInvitationByToken(token);
+      if (!invitation || invitation.surveyId !== surveyId) {
+        return res.status(401).json({ error: "Invalid token for this survey" });
+      }
+
+      const response = await storage.saveDraftResponse(surveyId, token, {
+        email,
+        name,
+        answers: answers || {},
+        currentStep: currentStep || 0,
+      });
+
+      res.json({ 
+        success: true, 
+        responseId: response.id,
+        message: "Draft saved successfully" 
+      });
+    } catch (error) {
+      console.error("Save draft error:", error);
+      res.status(500).json({ error: "Failed to save draft" });
+    }
+  });
+
   // Seed IT Operations Maturity Assessment survey
   app.post("/api/surveys/seed/it-operations", isAuthenticated, isElevatedUser, async (req: any, res) => {
     try {

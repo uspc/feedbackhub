@@ -49,8 +49,10 @@ export interface IStorage {
   // Responses
   getResponse(id: string): Promise<SurveyResponse | undefined>;
   getResponses(surveyId?: string): Promise<SurveyResponse[]>;
+  getResponseByToken(surveyId: string, token: string): Promise<SurveyResponse | undefined>;
   createResponse(response: InsertSurveyResponse): Promise<SurveyResponse>;
   updateResponse(id: string, response: Partial<InsertSurveyResponse>): Promise<SurveyResponse | undefined>;
+  saveDraftResponse(surveyId: string, token: string, data: { email: string; name?: string; answers: Record<string, any>; currentStep: number }): Promise<SurveyResponse>;
 
   // Email Invitations
   getInvitations(surveyId: string): Promise<EmailInvitation[]>;
@@ -230,6 +232,55 @@ export class DatabaseStorage implements IStorage {
       .where(eq(surveyResponses.id, id))
       .returning();
     return updated;
+  }
+
+  async getResponseByToken(surveyId: string, token: string): Promise<SurveyResponse | undefined> {
+    const [response] = await db
+      .select()
+      .from(surveyResponses)
+      .where(and(
+        eq(surveyResponses.surveyId, surveyId),
+        eq(surveyResponses.invitationToken, token)
+      ))
+      .limit(1);
+    return response;
+  }
+
+  async saveDraftResponse(
+    surveyId: string,
+    token: string,
+    data: { email: string; name?: string; answers: Record<string, any>; currentStep: number }
+  ): Promise<SurveyResponse> {
+    const existing = await this.getResponseByToken(surveyId, token);
+    
+    if (existing) {
+      const [updated] = await db
+        .update(surveyResponses)
+        .set({
+          respondentEmail: data.email,
+          respondentName: data.name || null,
+          answers: data.answers,
+          currentStep: data.currentStep,
+        })
+        .where(eq(surveyResponses.id, existing.id))
+        .returning();
+      return updated;
+    } else {
+      const [created] = await db
+        .insert(surveyResponses)
+        .values({
+          surveyId,
+          respondentEmail: data.email,
+          respondentName: data.name || null,
+          answers: data.answers,
+          status: "draft",
+          invitationToken: token,
+          currentStep: data.currentStep,
+          completedAt: null,
+        })
+        .returning();
+      return created;
+    }
   }
 
   // Email Invitations
