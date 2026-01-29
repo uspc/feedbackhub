@@ -104,8 +104,7 @@ export default function SurveyForm() {
   });
 
   // Watch all form values to trigger re-renders for canProceed validation
-  const watchedAnswers = form.watch("answers");
-  const watchedEmail = form.watch("respondentEmail");
+  const watchedValues = form.watch();
 
   const submitMutation = useMutation({
     mutationFn: async (values: ResponseFormValues) => {
@@ -216,9 +215,10 @@ export default function SurveyForm() {
 
   // Helper to check if all required questions in a list are answered
   const areQuestionsAnswered = (questions: Question[]): boolean => {
+    const answers = watchedValues.answers || {};
     for (const question of questions) {
       if (question.isRequired) {
-        const answer = form.getValues(`answers.${question.id}`);
+        const answer = answers[question.id];
         
         // Special handling for matrix questions
         if (question.questionType === "matrix") {
@@ -260,7 +260,7 @@ export default function SurveyForm() {
 
   const canProceed = () => {
     if (currentStepData.type === "contact") {
-      const email = form.getValues("respondentEmail");
+      const email = watchedValues.respondentEmail || "";
       return email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
     }
     
