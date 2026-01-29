@@ -394,7 +394,26 @@ export async function registerRoutes(
     }
   });
 
-  // Survey Responses
+  // Survey Responses - supports both /api/responses?surveyId=X and /api/responses/:surveyId patterns
+  app.get("/api/responses/:surveyId", isAuthenticated, async (req, res) => {
+    try {
+      const surveyId = req.params.surveyId;
+      const responses = await storage.getResponses(surveyId === "all" ? undefined : surveyId);
+
+      // Attach survey info to each response
+      const surveys = await storage.getSurveys();
+      const responsesWithSurvey = responses.map((r) => ({
+        ...r,
+        survey: surveys.find((s) => s.id === r.surveyId),
+      }));
+
+      res.json(responsesWithSurvey);
+    } catch (error) {
+      console.error("Get responses error:", error);
+      res.status(500).json({ error: "Failed to get responses" });
+    }
+  });
+  
   app.get("/api/responses", isAuthenticated, async (req, res) => {
     try {
       const surveyId = req.query.surveyId as string | undefined;
