@@ -44,6 +44,23 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { LogoUploader } from "@/components/LogoUploader";
 import type { Survey, Question, QuestionType, SurveySection, SectionWithQuestions } from "@shared/schema";
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 
 const questionTypes: { value: QuestionType; label: string }[] = [
   { value: "text", label: "Short Text" },
@@ -99,6 +116,464 @@ const surveyFormSchema = z.object({
 });
 
 type SurveyFormValues = z.infer<typeof surveyFormSchema>;
+
+interface SortableSectionProps {
+  id: string;
+  sectionIndex: number;
+  form: ReturnType<typeof useForm<SurveyFormValues>>;
+  sensors: ReturnType<typeof useSensors>;
+  expandedSections: Record<number, boolean>;
+  toggleSection: (index: number) => void;
+  removeSection: (index: number) => void;
+  addQuestionToSection: (sectionIndex: number) => void;
+  removeQuestionFromSection: (sectionIndex: number, questionIndex: number) => void;
+  handleQuestionDragEnd: (sectionIndex: number) => (event: DragEndEvent) => void;
+  questionTypes: { value: QuestionType; label: string }[];
+}
+
+function SortableSection({
+  id,
+  sectionIndex,
+  form,
+  sensors,
+  expandedSections,
+  toggleSection,
+  removeSection,
+  addQuestionToSection,
+  removeQuestionFromSection,
+  handleQuestionDragEnd,
+  questionTypes,
+}: SortableSectionProps) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  const questions = form.watch(`sections.${sectionIndex}.questions`) || [];
+
+  return (
+    <Card
+      ref={setNodeRef}
+      style={style}
+      className="border-2 border-primary/20"
+      data-testid={`card-section-${sectionIndex}`}
+    >
+      <div
+        className="flex items-center gap-3 p-4 cursor-pointer bg-muted/30"
+        onClick={() => toggleSection(sectionIndex)}
+      >
+        <div
+          className="cursor-grab active:cursor-grabbing"
+          {...attributes}
+          {...listeners}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <GripVertical className="h-5 w-5 text-muted-foreground" />
+        </div>
+        {expandedSections[sectionIndex] ? (
+          <ChevronDown className="h-5 w-5 text-muted-foreground" />
+        ) : (
+          <ChevronRight className="h-5 w-5 text-muted-foreground" />
+        )}
+        <div className="flex-1">
+          <span className="font-medium text-primary">
+            Section {sectionIndex + 1}: {form.watch(`sections.${sectionIndex}.title`) || "Untitled"}
+          </span>
+          <span className="ml-2 text-sm text-muted-foreground">
+            ({questions.length} questions)
+          </span>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={(e) => {
+            e.stopPropagation();
+            removeSection(sectionIndex);
+          }}
+          data-testid={`button-delete-section-${sectionIndex}`}
+        >
+          <Trash2 className="h-4 w-4 text-destructive" />
+        </Button>
+      </div>
+
+      {expandedSections[sectionIndex] && (
+        <div className="p-4 space-y-4 border-t">
+          <div className="grid gap-4 md:grid-cols-2">
+            <FormField
+              control={form.control}
+              name={`sections.${sectionIndex}.title`}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Section Title</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="e.g., Personal Information"
+                      {...field}
+                      data-testid={`input-section-title-${sectionIndex}`}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name={`sections.${sectionIndex}.description`}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Section Description (optional)</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="Brief description of this section..."
+                      {...field}
+                      data-testid={`input-section-description-${sectionIndex}`}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
+
+          <Separator />
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label className="text-sm font-medium">Questions in this section</Label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => addQuestionToSection(sectionIndex)}
+                data-testid={`button-add-question-section-${sectionIndex}`}
+              >
+                <PlusCircle className="h-4 w-4 mr-2" />
+                Add Question
+              </Button>
+            </div>
+
+            {questions.length === 0 ? (
+              <div className="text-center py-4 border border-dashed rounded-lg">
+                <p className="text-sm text-muted-foreground">
+                  No questions in this section yet.
+                </p>
+              </div>
+            ) : (
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragEnd={handleQuestionDragEnd(sectionIndex)}
+              >
+                <SortableContext
+                  items={questions.map((_, i) => `section-${sectionIndex}-question-${i}`)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  <div className="space-y-3">
+                    {questions.map((_, qIndex) => (
+                      <SortableQuestion
+                        key={`section-${sectionIndex}-question-${qIndex}`}
+                        id={`section-${sectionIndex}-question-${qIndex}`}
+                        sectionIndex={sectionIndex}
+                        qIndex={qIndex}
+                        form={form}
+                        removeQuestionFromSection={removeQuestionFromSection}
+                        questionTypes={questionTypes}
+                      />
+                    ))}
+                  </div>
+                </SortableContext>
+              </DndContext>
+            )}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+interface SortableQuestionProps {
+  id: string;
+  sectionIndex: number;
+  qIndex: number;
+  form: ReturnType<typeof useForm<SurveyFormValues>>;
+  removeQuestionFromSection: (sectionIndex: number, questionIndex: number) => void;
+  questionTypes: { value: QuestionType; label: string }[];
+}
+
+function SortableQuestion({
+  id,
+  sectionIndex,
+  qIndex,
+  form,
+  removeQuestionFromSection,
+  questionTypes,
+}: SortableQuestionProps) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  const questionType = form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`);
+
+  return (
+    <Card
+      ref={setNodeRef}
+      style={style}
+      className="p-3 border-l-4 border-l-primary/50"
+      data-testid={`card-section-${sectionIndex}-question-${qIndex}`}
+    >
+      <div className="flex items-start gap-2">
+        <div
+          className="pt-2 cursor-grab active:cursor-grabbing"
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical className="h-4 w-4 text-muted-foreground" />
+        </div>
+        <div className="flex-1 space-y-3">
+          <div className="text-xs text-muted-foreground font-medium">
+            Q{qIndex + 1}
+          </div>
+          <FormField
+            control={form.control}
+            name={`sections.${sectionIndex}.questions.${qIndex}.questionText`}
+            render={({ field }) => (
+              <FormItem>
+                <FormControl>
+                  <Input
+                    placeholder="Enter your question..."
+                    {...field}
+                    data-testid={`input-section-${sectionIndex}-question-text-${qIndex}`}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <FormField
+              control={form.control}
+              name={`sections.${sectionIndex}.questions.${qIndex}.questionType`}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs">Type</FormLabel>
+                  <Select onValueChange={field.onChange} value={field.value}>
+                    <FormControl>
+                      <SelectTrigger data-testid={`select-section-${sectionIndex}-question-type-${qIndex}`}>
+                        <SelectValue placeholder="Select type" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {questionTypes.map((type) => (
+                        <SelectItem key={type.value} value={type.value}>
+                          {type.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name={`sections.${sectionIndex}.questions.${qIndex}.isRequired`}
+              render={({ field }) => (
+                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-2 mt-5">
+                  <FormLabel className="text-xs">Required</FormLabel>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      data-testid={`switch-section-${sectionIndex}-required-${qIndex}`}
+                    />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+          </div>
+
+          <FormField
+            control={form.control}
+            name={`sections.${sectionIndex}.questions.${qIndex}.helpText`}
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="text-xs">Help Text (optional)</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="Additional context or instructions"
+                    {...field}
+                    value={field.value || ""}
+                    data-testid={`input-section-${sectionIndex}-helptext-${qIndex}`}
+                  />
+                </FormControl>
+              </FormItem>
+            )}
+          />
+
+          {(questionType === "multiple_choice" || questionType === "checkbox" || questionType === "matrix") && (
+            <FormField
+              control={form.control}
+              name={`sections.${sectionIndex}.questions.${qIndex}.options`}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs">
+                    {questionType === "matrix" ? "Column Headers (one per line)" : "Options (one per line)"}
+                  </FormLabel>
+                  <FormControl>
+                    <Textarea
+                      placeholder={questionType === "matrix" ? "None\nBasic\nAdvanced" : "Option 1\nOption 2\nOption 3"}
+                      value={(field.value || []).join("\n")}
+                      onChange={(e) => {
+                        const options = e.target.value.split("\n").filter(Boolean);
+                        field.onChange(options);
+                      }}
+                      data-testid={`textarea-section-${sectionIndex}-options-${qIndex}`}
+                    />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+          )}
+
+          {questionType === "matrix" && (
+            <FormField
+              control={form.control}
+              name={`sections.${sectionIndex}.questions.${qIndex}.matrixRows`}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs">Row Labels (one per line)</FormLabel>
+                  <FormControl>
+                    <Textarea
+                      placeholder="Row 1 label&#10;Row 2 label&#10;Row 3 label"
+                      value={(field.value || []).map((r: { label: string }) => r.label).join("\n")}
+                      onChange={(e) => {
+                        const rows = e.target.value.split("\n").filter(Boolean).map((label, i) => ({
+                          id: `row-${i}`,
+                          label,
+                        }));
+                        field.onChange(rows);
+                      }}
+                      rows={5}
+                      data-testid={`textarea-section-${sectionIndex}-matrix-rows-${qIndex}`}
+                    />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+          )}
+
+          {(questionType === "multiple_choice" || questionType === "checkbox") && (
+            <FormField
+              control={form.control}
+              name={`sections.${sectionIndex}.questions.${qIndex}.allowOther`}
+              render={({ field }) => (
+                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-2">
+                  <FormLabel className="text-xs">Allow "Other" option with text input</FormLabel>
+                  <FormControl>
+                    <Switch
+                      checked={field.value || false}
+                      onCheckedChange={field.onChange}
+                      data-testid={`switch-section-${sectionIndex}-allow-other-${qIndex}`}
+                    />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+          )}
+
+          {(questionType === "multiple_choice" || questionType === "checkbox" || questionType === "yes_no" || questionType === "yes_no_partial") && (
+            <div className="space-y-2 border rounded-lg p-2">
+              <FormField
+                control={form.control}
+                name={`sections.${sectionIndex}.questions.${qIndex}.hasFollowUp`}
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-center justify-between">
+                    <FormLabel className="text-xs">Show follow-up text field</FormLabel>
+                    <FormControl>
+                      <Switch
+                        checked={field.value || false}
+                        onCheckedChange={field.onChange}
+                        data-testid={`switch-section-${sectionIndex}-has-followup-${qIndex}`}
+                      />
+                    </FormControl>
+                  </FormItem>
+                )}
+              />
+              {form.watch(`sections.${sectionIndex}.questions.${qIndex}.hasFollowUp`) && (
+                <>
+                  <FormField
+                    control={form.control}
+                    name={`sections.${sectionIndex}.questions.${qIndex}.followUpTrigger`}
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-xs">Show when answer is:</FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder="e.g., No, Other, Partial"
+                            {...field}
+                            value={field.value || ""}
+                            data-testid={`input-section-${sectionIndex}-followup-trigger-${qIndex}`}
+                          />
+                        </FormControl>
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name={`sections.${sectionIndex}.questions.${qIndex}.followUpLabel`}
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-xs">Follow-up label:</FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder="Please explain:"
+                            {...field}
+                            value={field.value || ""}
+                            data-testid={`input-section-${sectionIndex}-followup-label-${qIndex}`}
+                          />
+                        </FormControl>
+                      </FormItem>
+                    )}
+                  />
+                </>
+              )}
+            </div>
+          )}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={() => removeQuestionFromSection(sectionIndex, qIndex)}
+          data-testid={`button-delete-section-${sectionIndex}-question-${qIndex}`}
+        >
+          <Trash2 className="h-4 w-4 text-destructive" />
+        </Button>
+      </div>
+    </Card>
+  );
+}
 
 export default function SurveyEditor() {
   const { id } = useParams<{ id: string }>();
@@ -265,6 +740,67 @@ export default function SurveyEditor() {
 
   const toggleSection = (index: number) => {
     setExpandedSections(prev => ({ ...prev, [index]: !prev[index] }));
+  };
+
+  // Drag and drop sensors
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 8,
+      },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+
+  // Handle section reordering
+  const handleSectionDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (over && active.id !== over.id) {
+      const sections = form.getValues("sections");
+      const oldIndex = sections.findIndex((_, i) => `section-${i}` === active.id);
+      const newIndex = sections.findIndex((_, i) => `section-${i}` === over.id);
+      if (oldIndex !== -1 && newIndex !== -1) {
+        const newSections = arrayMove(sections, oldIndex, newIndex).map((s, i) => ({
+          ...s,
+          orderIndex: i,
+        }));
+        form.setValue("sections", newSections);
+        // Update expanded sections mapping
+        const newExpanded: Record<number, boolean> = {};
+        Object.entries(expandedSections).forEach(([key, value]) => {
+          const oldIdx = parseInt(key);
+          if (oldIdx === oldIndex) {
+            newExpanded[newIndex] = value;
+          } else if (oldIdx > oldIndex && oldIdx <= newIndex) {
+            newExpanded[oldIdx - 1] = value;
+          } else if (oldIdx < oldIndex && oldIdx >= newIndex) {
+            newExpanded[oldIdx + 1] = value;
+          } else {
+            newExpanded[oldIdx] = value;
+          }
+        });
+        setExpandedSections(newExpanded);
+      }
+    }
+  };
+
+  // Handle question reordering within a section
+  const handleQuestionDragEnd = (sectionIndex: number) => (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (over && active.id !== over.id) {
+      const questions = form.getValues(`sections.${sectionIndex}.questions`) || [];
+      const oldIndex = questions.findIndex((_, i) => `section-${sectionIndex}-question-${i}` === active.id);
+      const newIndex = questions.findIndex((_, i) => `section-${sectionIndex}-question-${i}` === over.id);
+      if (oldIndex !== -1 && newIndex !== -1) {
+        const newQuestions = arrayMove(questions, oldIndex, newIndex).map((q, i) => ({
+          ...q,
+          orderIndex: i,
+        }));
+        form.setValue(`sections.${sectionIndex}.questions`, newQuestions);
+      }
+    }
   };
 
   const onSubmit = (values: SurveyFormValues) => {
@@ -462,365 +998,35 @@ export default function SurveyEditor() {
                     </Button>
                   </div>
                 ) : (
-                  <div className="space-y-4">
-                    {sectionFields.map((section, sectionIndex) => (
-                      <Card
-                        key={section.id}
-                        className="border-2 border-primary/20"
-                        data-testid={`card-section-${sectionIndex}`}
-                      >
-                        <div
-                          className="flex items-center gap-3 p-4 cursor-pointer bg-muted/30"
-                          onClick={() => toggleSection(sectionIndex)}
-                        >
-                          <div className="cursor-move">
-                            <GripVertical className="h-5 w-5 text-muted-foreground" />
-                          </div>
-                          {expandedSections[sectionIndex] ? (
-                            <ChevronDown className="h-5 w-5 text-muted-foreground" />
-                          ) : (
-                            <ChevronRight className="h-5 w-5 text-muted-foreground" />
-                          )}
-                          <div className="flex-1">
-                            <span className="font-medium text-primary">
-                              Section {sectionIndex + 1}: {form.watch(`sections.${sectionIndex}.title`) || "Untitled"}
-                            </span>
-                            <span className="ml-2 text-sm text-muted-foreground">
-                              ({form.watch(`sections.${sectionIndex}.questions`)?.length || 0} questions)
-                            </span>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              removeSection(sectionIndex);
-                            }}
-                            data-testid={`button-delete-section-${sectionIndex}`}
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </div>
-
-                        {expandedSections[sectionIndex] && (
-                          <div className="p-4 space-y-4 border-t">
-                            <div className="grid gap-4 md:grid-cols-2">
-                              <FormField
-                                control={form.control}
-                                name={`sections.${sectionIndex}.title`}
-                                render={({ field }) => (
-                                  <FormItem>
-                                    <FormLabel>Section Title</FormLabel>
-                                    <FormControl>
-                                      <Input
-                                        placeholder="e.g., Personal Information"
-                                        {...field}
-                                        data-testid={`input-section-title-${sectionIndex}`}
-                                      />
-                                    </FormControl>
-                                    <FormMessage />
-                                  </FormItem>
-                                )}
-                              />
-                              <FormField
-                                control={form.control}
-                                name={`sections.${sectionIndex}.description`}
-                                render={({ field }) => (
-                                  <FormItem>
-                                    <FormLabel>Section Description (optional)</FormLabel>
-                                    <FormControl>
-                                      <Input
-                                        placeholder="Brief description of this section..."
-                                        {...field}
-                                        data-testid={`input-section-description-${sectionIndex}`}
-                                      />
-                                    </FormControl>
-                                    <FormMessage />
-                                  </FormItem>
-                                )}
-                              />
-                            </div>
-
-                            <Separator />
-
-                            {/* Questions in this section */}
-                            <div className="space-y-3">
-                              <div className="flex items-center justify-between">
-                                <Label className="text-sm font-medium">Questions in this section</Label>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => addQuestionToSection(sectionIndex)}
-                                  data-testid={`button-add-question-section-${sectionIndex}`}
-                                >
-                                  <PlusCircle className="h-4 w-4 mr-2" />
-                                  Add Question
-                                </Button>
-                              </div>
-
-                              {(form.watch(`sections.${sectionIndex}.questions`) || []).length === 0 ? (
-                                <div className="text-center py-4 border border-dashed rounded-lg">
-                                  <p className="text-sm text-muted-foreground">
-                                    No questions in this section yet.
-                                  </p>
-                                </div>
-                              ) : (
-                                <div className="space-y-3">
-                                  {(form.watch(`sections.${sectionIndex}.questions`) || []).map((_, qIndex) => (
-                                    <Card
-                                      key={qIndex}
-                                      className="p-3 border-l-4 border-l-primary/50"
-                                      data-testid={`card-section-${sectionIndex}-question-${qIndex}`}
-                                    >
-                                      <div className="flex items-start gap-2">
-                                        <div className="pt-2 cursor-move">
-                                          <GripVertical className="h-4 w-4 text-muted-foreground" />
-                                        </div>
-                                        <div className="flex-1 space-y-3">
-                                          <div className="text-xs text-muted-foreground font-medium">
-                                            Q{qIndex + 1}
-                                          </div>
-                                          <FormField
-                                            control={form.control}
-                                            name={`sections.${sectionIndex}.questions.${qIndex}.questionText`}
-                                            render={({ field }) => (
-                                              <FormItem>
-                                                <FormControl>
-                                                  <Input
-                                                    placeholder="Enter your question..."
-                                                    {...field}
-                                                    data-testid={`input-section-${sectionIndex}-question-text-${qIndex}`}
-                                                  />
-                                                </FormControl>
-                                                <FormMessage />
-                                              </FormItem>
-                                            )}
-                                          />
-                                          <div className="grid grid-cols-2 gap-3">
-                                            <FormField
-                                              control={form.control}
-                                              name={`sections.${sectionIndex}.questions.${qIndex}.questionType`}
-                                              render={({ field }) => (
-                                                <FormItem>
-                                                  <FormLabel className="text-xs">Type</FormLabel>
-                                                  <Select
-                                                    onValueChange={field.onChange}
-                                                    value={field.value}
-                                                  >
-                                                    <FormControl>
-                                                      <SelectTrigger data-testid={`select-section-${sectionIndex}-question-type-${qIndex}`}>
-                                                        <SelectValue placeholder="Select type" />
-                                                      </SelectTrigger>
-                                                    </FormControl>
-                                                    <SelectContent>
-                                                      {questionTypes.map((type) => (
-                                                        <SelectItem key={type.value} value={type.value}>
-                                                          {type.label}
-                                                        </SelectItem>
-                                                      ))}
-                                                    </SelectContent>
-                                                  </Select>
-                                                </FormItem>
-                                              )}
-                                            />
-                                            <FormField
-                                              control={form.control}
-                                              name={`sections.${sectionIndex}.questions.${qIndex}.isRequired`}
-                                              render={({ field }) => (
-                                                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-2 mt-5">
-                                                  <FormLabel className="text-xs">Required</FormLabel>
-                                                  <FormControl>
-                                                    <Switch
-                                                      checked={field.value}
-                                                      onCheckedChange={field.onChange}
-                                                      data-testid={`switch-section-${sectionIndex}-required-${qIndex}`}
-                                                    />
-                                                  </FormControl>
-                                                </FormItem>
-                                              )}
-                                            />
-                                          </div>
-
-                                          <FormField
-                                            control={form.control}
-                                            name={`sections.${sectionIndex}.questions.${qIndex}.helpText`}
-                                            render={({ field }) => (
-                                              <FormItem>
-                                                <FormLabel className="text-xs">Help Text (optional)</FormLabel>
-                                                <FormControl>
-                                                  <Input
-                                                    placeholder="Additional context or instructions"
-                                                    {...field}
-                                                    value={field.value || ""}
-                                                    data-testid={`input-section-${sectionIndex}-helptext-${qIndex}`}
-                                                  />
-                                                </FormControl>
-                                              </FormItem>
-                                            )}
-                                          />
-
-                                          {(form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "multiple_choice" ||
-                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "checkbox" ||
-                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "matrix") && (
-                                            <FormField
-                                              control={form.control}
-                                              name={`sections.${sectionIndex}.questions.${qIndex}.options`}
-                                              render={({ field }) => (
-                                                <FormItem>
-                                                  <FormLabel className="text-xs">
-                                                    {form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "matrix" 
-                                                      ? "Column Headers (one per line)" 
-                                                      : "Options (one per line)"}
-                                                  </FormLabel>
-                                                  <FormControl>
-                                                    <Textarea
-                                                      placeholder={form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "matrix" 
-                                                        ? "None\nBasic\nAdvanced" 
-                                                        : "Option 1\nOption 2\nOption 3"}
-                                                      value={(field.value || []).join("\n")}
-                                                      onChange={(e) => {
-                                                        const options = e.target.value.split("\n").filter(Boolean);
-                                                        field.onChange(options);
-                                                      }}
-                                                      data-testid={`textarea-section-${sectionIndex}-options-${qIndex}`}
-                                                    />
-                                                  </FormControl>
-                                                </FormItem>
-                                              )}
-                                            />
-                                          )}
-
-                                          {form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "matrix" && (
-                                            <FormField
-                                              control={form.control}
-                                              name={`sections.${sectionIndex}.questions.${qIndex}.matrixRows`}
-                                              render={({ field }) => (
-                                                <FormItem>
-                                                  <FormLabel className="text-xs">Row Labels (one per line)</FormLabel>
-                                                  <FormControl>
-                                                    <Textarea
-                                                      placeholder="Row 1 label&#10;Row 2 label&#10;Row 3 label"
-                                                      value={(field.value || []).map((r: { label: string }) => r.label).join("\n")}
-                                                      onChange={(e) => {
-                                                        const rows = e.target.value.split("\n").filter(Boolean).map((label, i) => ({
-                                                          id: `row-${i}`,
-                                                          label,
-                                                        }));
-                                                        field.onChange(rows);
-                                                      }}
-                                                      rows={5}
-                                                      data-testid={`textarea-section-${sectionIndex}-matrix-rows-${qIndex}`}
-                                                    />
-                                                  </FormControl>
-                                                </FormItem>
-                                              )}
-                                            />
-                                          )}
-
-                                          {(form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "multiple_choice" ||
-                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "checkbox") && (
-                                            <FormField
-                                              control={form.control}
-                                              name={`sections.${sectionIndex}.questions.${qIndex}.allowOther`}
-                                              render={({ field }) => (
-                                                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-2">
-                                                  <FormLabel className="text-xs">Allow "Other" option with text input</FormLabel>
-                                                  <FormControl>
-                                                    <Switch
-                                                      checked={field.value || false}
-                                                      onCheckedChange={field.onChange}
-                                                      data-testid={`switch-section-${sectionIndex}-allow-other-${qIndex}`}
-                                                    />
-                                                  </FormControl>
-                                                </FormItem>
-                                              )}
-                                            />
-                                          )}
-
-                                          {(form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "multiple_choice" ||
-                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "checkbox" ||
-                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "yes_no" ||
-                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "yes_no_partial") && (
-                                            <div className="space-y-2 border rounded-lg p-2">
-                                              <FormField
-                                                control={form.control}
-                                                name={`sections.${sectionIndex}.questions.${qIndex}.hasFollowUp`}
-                                                render={({ field }) => (
-                                                  <FormItem className="flex flex-row items-center justify-between">
-                                                    <FormLabel className="text-xs">Show follow-up text field</FormLabel>
-                                                    <FormControl>
-                                                      <Switch
-                                                        checked={field.value || false}
-                                                        onCheckedChange={field.onChange}
-                                                        data-testid={`switch-section-${sectionIndex}-has-followup-${qIndex}`}
-                                                      />
-                                                    </FormControl>
-                                                  </FormItem>
-                                                )}
-                                              />
-                                              {form.watch(`sections.${sectionIndex}.questions.${qIndex}.hasFollowUp`) && (
-                                                <>
-                                                  <FormField
-                                                    control={form.control}
-                                                    name={`sections.${sectionIndex}.questions.${qIndex}.followUpTrigger`}
-                                                    render={({ field }) => (
-                                                      <FormItem>
-                                                        <FormLabel className="text-xs">Show when answer is:</FormLabel>
-                                                        <FormControl>
-                                                          <Input
-                                                            placeholder="e.g., No, Other, Partial"
-                                                            {...field}
-                                                            value={field.value || ""}
-                                                            data-testid={`input-section-${sectionIndex}-followup-trigger-${qIndex}`}
-                                                          />
-                                                        </FormControl>
-                                                      </FormItem>
-                                                    )}
-                                                  />
-                                                  <FormField
-                                                    control={form.control}
-                                                    name={`sections.${sectionIndex}.questions.${qIndex}.followUpLabel`}
-                                                    render={({ field }) => (
-                                                      <FormItem>
-                                                        <FormLabel className="text-xs">Follow-up label:</FormLabel>
-                                                        <FormControl>
-                                                          <Input
-                                                            placeholder="Please explain:"
-                                                            {...field}
-                                                            value={field.value || ""}
-                                                            data-testid={`input-section-${sectionIndex}-followup-label-${qIndex}`}
-                                                          />
-                                                        </FormControl>
-                                                      </FormItem>
-                                                    )}
-                                                  />
-                                                </>
-                                              )}
-                                            </div>
-                                          )}
-                                        </div>
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon"
-                                          onClick={() => removeQuestionFromSection(sectionIndex, qIndex)}
-                                          data-testid={`button-delete-section-${sectionIndex}-question-${qIndex}`}
-                                        >
-                                          <Trash2 className="h-4 w-4 text-destructive" />
-                                        </Button>
-                                      </div>
-                                    </Card>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </Card>
-                    ))}
-                  </div>
+                  <DndContext
+                    sensors={sensors}
+                    collisionDetection={closestCenter}
+                    onDragEnd={handleSectionDragEnd}
+                  >
+                    <SortableContext
+                      items={sectionFields.map((_, i) => `section-${i}`)}
+                      strategy={verticalListSortingStrategy}
+                    >
+                      <div className="space-y-4">
+                        {sectionFields.map((section, sectionIndex) => (
+                          <SortableSection
+                            key={section.id}
+                            id={`section-${sectionIndex}`}
+                            sectionIndex={sectionIndex}
+                            form={form}
+                            sensors={sensors}
+                            expandedSections={expandedSections}
+                            toggleSection={toggleSection}
+                            removeSection={removeSection}
+                            addQuestionToSection={addQuestionToSection}
+                            removeQuestionFromSection={removeQuestionFromSection}
+                            handleQuestionDragEnd={handleQuestionDragEnd}
+                            questionTypes={questionTypes}
+                          />
+                        ))}
+                      </div>
+                    </SortableContext>
+                  </DndContext>
                 )}
               </Card>
 

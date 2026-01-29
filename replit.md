@@ -72,5 +72,6 @@ The server implements role-based access control with "admin" and "elevated" user
 - @tanstack/react-query - Server state management
 - @radix-ui/* - Accessible UI primitives
 - @uppy/* - File upload handling
+- @dnd-kit/* - Drag-and-drop functionality for reordering sections and questions
 - wouter - Client-side routing
 - zod - Schema validation
