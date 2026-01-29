@@ -39,6 +39,9 @@ import {
   FolderPlus,
   ChevronDown,
   ChevronRight,
+  Eye,
+  EyeOff,
+  Layers,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -99,6 +102,8 @@ const sectionSchema = z.object({
   title: z.string().min(1, "Section title is required"),
   description: z.string().optional(),
   orderIndex: z.number(),
+  isEnabled: z.boolean().default(true), // Toggle to hide section during survey filling
+  parentSectionId: z.string().nullable().optional(), // For subsections - references parent section id
   questions: z.array(questionSchema),
 });
 
@@ -129,6 +134,9 @@ interface SortableSectionProps {
   removeQuestionFromSection: (sectionIndex: number, questionIndex: number) => void;
   handleQuestionDragEnd: (sectionIndex: number) => (event: DragEndEvent) => void;
   questionTypes: { value: QuestionType; label: string }[];
+  addSubsection: (parentSectionId: string) => void;
+  allSections: { id?: string; title: string; parentSectionId?: string | null }[];
+  isSubsection?: boolean;
 }
 
 function SortableSection({
@@ -143,6 +151,9 @@ function SortableSection({
   removeQuestionFromSection,
   handleQuestionDragEnd,
   questionTypes,
+  addSubsection,
+  allSections,
+  isSubsection = false,
 }: SortableSectionProps) {
   const {
     attributes,
@@ -160,16 +171,21 @@ function SortableSection({
   };
 
   const questions = form.watch(`sections.${sectionIndex}.questions`) || [];
+  const isEnabled = form.watch(`sections.${sectionIndex}.isEnabled`) ?? true;
+  const sectionId = form.watch(`sections.${sectionIndex}.id`);
+  const tempSectionId = `temp-section-${sectionIndex}`;
+  const effectiveSectionId = sectionId || tempSectionId;
+  const subsectionCount = allSections.filter(s => s.parentSectionId === effectiveSectionId).length;
 
   return (
     <Card
       ref={setNodeRef}
       style={style}
-      className="border-2 border-primary/20"
+      className={`border-2 ${isEnabled ? 'border-primary/20' : 'border-muted opacity-60'} ${isSubsection ? 'ml-6 border-l-4 border-l-accent' : ''}`}
       data-testid={`card-section-${sectionIndex}`}
     >
       <div
-        className="flex items-center gap-3 p-4 cursor-pointer bg-muted/30"
+        className={`flex items-center gap-3 p-4 cursor-pointer ${isEnabled ? 'bg-muted/30' : 'bg-muted/50'}`}
         onClick={() => toggleSection(sectionIndex)}
       >
         <div
@@ -186,25 +202,42 @@ function SortableSection({
           <ChevronRight className="h-5 w-5 text-muted-foreground" />
         )}
         <div className="flex-1">
-          <span className="font-medium text-primary">
-            Section {sectionIndex + 1}: {form.watch(`sections.${sectionIndex}.title`) || "Untitled"}
-          </span>
+          <div className="flex items-center gap-2">
+            {isSubsection && <Layers className="h-4 w-4 text-accent" />}
+            <span className={`font-medium ${isEnabled ? 'text-primary' : 'text-muted-foreground line-through'}`}>
+              {isSubsection ? 'Subsection: ' : `Section ${sectionIndex + 1}: `}
+              {form.watch(`sections.${sectionIndex}.title`) || "Untitled"}
+            </span>
+          </div>
           <span className="ml-2 text-sm text-muted-foreground">
-            ({questions.length} questions)
+            ({questions.length} questions{subsectionCount > 0 ? `, ${subsectionCount} subsection${subsectionCount > 1 ? 's' : ''}` : ''})
           </span>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={(e) => {
-            e.stopPropagation();
-            removeSection(sectionIndex);
-          }}
-          data-testid={`button-delete-section-${sectionIndex}`}
-        >
-          <Trash2 className="h-4 w-4 text-destructive" />
-        </Button>
+        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-1">
+            {isEnabled ? (
+              <Eye className="h-4 w-4 text-green-600" />
+            ) : (
+              <EyeOff className="h-4 w-4 text-muted-foreground" />
+            )}
+            <Switch
+              checked={isEnabled}
+              onCheckedChange={(checked) => {
+                form.setValue(`sections.${sectionIndex}.isEnabled`, checked);
+              }}
+              data-testid={`switch-section-enabled-${sectionIndex}`}
+            />
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => removeSection(sectionIndex)}
+            data-testid={`button-delete-section-${sectionIndex}`}
+          >
+            <Trash2 className="h-4 w-4 text-destructive" />
+          </Button>
+        </div>
       </div>
 
       {expandedSections[sectionIndex] && (
@@ -249,18 +282,32 @@ function SortableSection({
           <Separator />
 
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <Label className="text-sm font-medium">Questions in this section</Label>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => addQuestionToSection(sectionIndex)}
-                data-testid={`button-add-question-section-${sectionIndex}`}
-              >
-                <PlusCircle className="h-4 w-4 mr-2" />
-                Add Question
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => addQuestionToSection(sectionIndex)}
+                  data-testid={`button-add-question-section-${sectionIndex}`}
+                >
+                  <PlusCircle className="h-4 w-4 mr-2" />
+                  Add Question
+                </Button>
+                {!isSubsection && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => addSubsection(effectiveSectionId)}
+                    data-testid={`button-add-subsection-${sectionIndex}`}
+                  >
+                    <Layers className="h-4 w-4 mr-2" />
+                    Add Subsection
+                  </Button>
+                )}
+              </div>
             </div>
 
             {questions.length === 0 ? (
@@ -695,12 +742,14 @@ export default function SurveyEditor() {
     },
   });
 
-  const addSection = () => {
+  const addSection = (parentSectionId: string | null = null) => {
     const newIndex = sectionFields.length;
     appendSection({
       title: "",
       description: "",
       orderIndex: newIndex,
+      isEnabled: true,
+      parentSectionId: parentSectionId,
       questions: [],
     });
     setExpandedSections(prev => ({ ...prev, [newIndex]: true }));
@@ -979,7 +1028,7 @@ export default function SurveyEditor() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={addSection}
+                    onClick={() => addSection()}
                     data-testid="button-add-section"
                   >
                     <FolderPlus className="h-4 w-4 mr-2" />
@@ -992,7 +1041,7 @@ export default function SurveyEditor() {
                     <p className="text-muted-foreground mb-4">
                       No sections yet. Add sections to organize your questions.
                     </p>
-                    <Button type="button" variant="outline" onClick={addSection}>
+                    <Button type="button" variant="outline" onClick={() => addSection()}>
                       <FolderPlus className="h-4 w-4 mr-2" />
                       Add Section
                     </Button>
@@ -1008,22 +1057,38 @@ export default function SurveyEditor() {
                       strategy={verticalListSortingStrategy}
                     >
                       <div className="space-y-4">
-                        {sectionFields.map((section, sectionIndex) => (
-                          <SortableSection
-                            key={section.id}
-                            id={`section-${sectionIndex}`}
-                            sectionIndex={sectionIndex}
-                            form={form}
-                            sensors={sensors}
-                            expandedSections={expandedSections}
-                            toggleSection={toggleSection}
-                            removeSection={removeSection}
-                            addQuestionToSection={addQuestionToSection}
-                            removeQuestionFromSection={removeQuestionFromSection}
-                            handleQuestionDragEnd={handleQuestionDragEnd}
-                            questionTypes={questionTypes}
-                          />
-                        ))}
+                        {sectionFields.map((section, sectionIndex) => {
+                          const sectionData = form.watch(`sections.${sectionIndex}`);
+                          const isSubsection = !!sectionData?.parentSectionId;
+                          const allSectionsData = sectionFields.map((_, i) => {
+                            const dbId = form.watch(`sections.${i}.id`);
+                            return {
+                              id: dbId || `temp-section-${i}`,
+                              title: form.watch(`sections.${i}.title`) || '',
+                              parentSectionId: form.watch(`sections.${i}.parentSectionId`),
+                            };
+                          });
+                          
+                          return (
+                            <SortableSection
+                              key={section.id}
+                              id={`section-${sectionIndex}`}
+                              sectionIndex={sectionIndex}
+                              form={form}
+                              sensors={sensors}
+                              expandedSections={expandedSections}
+                              toggleSection={toggleSection}
+                              removeSection={removeSection}
+                              addQuestionToSection={addQuestionToSection}
+                              removeQuestionFromSection={removeQuestionFromSection}
+                              handleQuestionDragEnd={handleQuestionDragEnd}
+                              questionTypes={questionTypes}
+                              addSubsection={(parentId) => addSection(parentId)}
+                              allSections={allSectionsData}
+                              isSubsection={isSubsection}
+                            />
+                          );
+                        })}
                       </div>
                     </SortableContext>
                   </DndContext>

@@ -30,6 +30,7 @@ import {
   AlertCircle,
   ClipboardList,
   FolderOpen,
+  Layers,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -146,14 +147,35 @@ export default function SurveyForm() {
     );
   }
 
-  // Build the steps array: contact -> sections -> standalone questions
+  // Build the steps array: contact -> sections (with subsections) -> standalone questions
   const steps: Step[] = [{ type: "contact" }];
   
-  // Add sections as steps
+  // Add sections as steps - filter out disabled sections and organize hierarchy
   if (survey.sections && survey.sections.length > 0) {
-    survey.sections.forEach((section, index) => {
-      if (section.questions && section.questions.length > 0) {
-        steps.push({ type: "section", section, index });
+    // Get all enabled main sections (no parent)
+    const mainSections = survey.sections.filter(
+      section => section.isEnabled !== false && !section.parentSectionId
+    );
+    
+    mainSections.forEach((section, index) => {
+      // Get enabled subsections for this parent
+      const subsections = survey.sections.filter(
+        sub => sub.isEnabled !== false && sub.parentSectionId === section.id
+      );
+      
+      // Include main section if it has questions or subsections with questions
+      const hasQuestions = section.questions && section.questions.length > 0;
+      const hasSubsectionQuestions = subsections.some(
+        sub => sub.questions && sub.questions.length > 0
+      );
+      
+      if (hasQuestions || hasSubsectionQuestions) {
+        // Create enriched section with subsections
+        const sectionWithSubs: SectionWithQuestions = {
+          ...section,
+          subsections: subsections.filter(sub => sub.questions && sub.questions.length > 0),
+        };
+        steps.push({ type: "section", section: sectionWithSubs, index });
       }
     });
   }
@@ -167,18 +189,35 @@ export default function SurveyForm() {
   const progress = ((currentStep + 1) / totalSteps) * 100;
   const currentStepData = steps[currentStep];
 
-  // Get all required questions for validation
+  // Get all required questions for validation (only from enabled sections)
   const getAllRequiredQuestionIds = (): string[] => {
     const ids: string[] = [];
     survey.sections?.forEach(section => {
-      section.questions?.forEach(q => {
-        if (q.isRequired) ids.push(q.id);
-      });
+      if (section.isEnabled !== false) {
+        section.questions?.forEach(q => {
+          if (q.isRequired) ids.push(q.id);
+        });
+      }
     });
     survey.questions?.forEach(q => {
       if (q.isRequired) ids.push(q.id);
     });
     return ids;
+  };
+
+  // Helper to check if all required questions in a list are answered
+  const areQuestionsAnswered = (questions: Question[]): boolean => {
+    for (const question of questions) {
+      if (question.isRequired) {
+        const answer = form.getValues(`answers.${question.id}`);
+        if (Array.isArray(answer)) {
+          if (answer.length === 0) return false;
+        } else if (!answer && answer !== 0) {
+          return false;
+        }
+      }
+    }
+    return true;
   };
 
   const canProceed = () => {
@@ -190,32 +229,20 @@ export default function SurveyForm() {
     if (currentStepData.type === "section") {
       // Check all required questions in this section
       const sectionQuestions = currentStepData.section.questions || [];
-      for (const question of sectionQuestions) {
-        if (question.isRequired) {
-          const answer = form.getValues(`answers.${question.id}`);
-          if (Array.isArray(answer)) {
-            if (answer.length === 0) return false;
-          } else if (!answer && answer !== 0) {
-            return false;
-          }
-        }
+      if (!areQuestionsAnswered(sectionQuestions)) return false;
+      
+      // Also check all subsection questions
+      const subsections = currentStepData.section.subsections || [];
+      for (const subsection of subsections) {
+        const subQuestions = subsection.questions || [];
+        if (!areQuestionsAnswered(subQuestions)) return false;
       }
+      
       return true;
     }
     
     if (currentStepData.type === "questions") {
-      // Check all required standalone questions
-      for (const question of currentStepData.questions) {
-        if (question.isRequired) {
-          const answer = form.getValues(`answers.${question.id}`);
-          if (Array.isArray(answer)) {
-            if (answer.length === 0) return false;
-          } else if (!answer && answer !== 0) {
-            return false;
-          }
-        }
-      }
-      return true;
+      return areQuestionsAnswered(currentStepData.questions);
     }
     
     return true;
@@ -811,6 +838,8 @@ export default function SurveyForm() {
 
     if (currentStepData.type === "section") {
       const { section } = currentStepData;
+      const subsections = section.subsections || [];
+      
       return (
         <div className="space-y-6">
           <div className="mb-6">
@@ -829,16 +858,48 @@ export default function SurveyForm() {
             </div>
           </div>
 
-          <div className="space-y-6">
-            {(section.questions || []).map((question, qIndex) => (
-              <div key={question.id} data-testid={`question-wrapper-${question.id}`}>
-                {renderQuestion(question)}
-                {qIndex < (section.questions?.length || 0) - 1 && (
-                  <Separator className="mt-6" />
-                )}
-              </div>
-            ))}
-          </div>
+          {/* Main section questions */}
+          {(section.questions && section.questions.length > 0) && (
+            <div className="space-y-6">
+              {section.questions.map((question, qIndex) => (
+                <div key={question.id} data-testid={`question-wrapper-${question.id}`}>
+                  {renderQuestion(question)}
+                  {qIndex < (section.questions?.length || 0) - 1 && (
+                    <Separator className="mt-6" />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Subsections */}
+          {subsections.length > 0 && (
+            <div className="space-y-8">
+              {subsections.map((subsection, subIndex) => (
+                <div key={subsection.id} className="border-l-4 border-accent pl-4 py-2">
+                  <div className="flex items-center gap-2 mb-4">
+                    <Layers className="h-4 w-4 text-accent" />
+                    <h3 className="text-lg font-semibold text-accent" data-testid={`text-subsection-title-${subIndex}`}>
+                      {subsection.title}
+                    </h3>
+                  </div>
+                  {subsection.description && (
+                    <p className="text-muted-foreground text-sm mb-4">{subsection.description}</p>
+                  )}
+                  <div className="space-y-6">
+                    {(subsection.questions || []).map((question, qIndex) => (
+                      <div key={question.id} data-testid={`question-wrapper-${question.id}`}>
+                        {renderQuestion(question)}
+                        {qIndex < (subsection.questions?.length || 0) - 1 && (
+                          <Separator className="mt-6" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       );
     }

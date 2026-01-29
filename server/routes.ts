@@ -141,36 +141,81 @@ export async function registerRoutes(
         createdBy: userId,
       });
 
-      // Create sections if provided
+      // Create sections if provided - two-pass for subsection support
       if (sectionData && Array.isArray(sectionData)) {
+        const sectionIdMap: Record<string, string> = {};
+        
+        // First pass: Create parent sections
         for (let i = 0; i < sectionData.length; i++) {
           const s = sectionData[i];
-          const section = await storage.createSection({
-            surveyId: survey.id,
-            title: s.title,
-            description: s.description || null,
-            orderIndex: i,
-          });
-
-          // Create questions for this section
-          if (s.questions && Array.isArray(s.questions)) {
-            for (let j = 0; j < s.questions.length; j++) {
-              const q = s.questions[j];
-              await storage.createQuestion({
-                surveyId: survey.id,
-                sectionId: section.id,
-                questionText: q.questionText,
-                helpText: q.helpText || null,
-                questionType: q.questionType,
-                options: q.options || [],
-                matrixRows: q.matrixRows || null,
-                allowOther: q.allowOther || false,
-                hasFollowUp: q.hasFollowUp || false,
-                followUpTrigger: q.followUpTrigger || null,
-                followUpLabel: q.followUpLabel || null,
-                isRequired: q.isRequired ?? true,
-                orderIndex: j,
-              });
+          if (!s.parentSectionId) {
+            const section = await storage.createSection({
+              surveyId: survey.id,
+              title: s.title,
+              description: s.description || null,
+              orderIndex: s.orderIndex ?? i,
+              isEnabled: s.isEnabled ?? true,
+              parentSectionId: null,
+            });
+            sectionIdMap[`temp-section-${i}`] = section.id;
+            if (s.id) sectionIdMap[s.id] = section.id;
+            
+            if (s.questions && Array.isArray(s.questions)) {
+              for (let j = 0; j < s.questions.length; j++) {
+                const q = s.questions[j];
+                await storage.createQuestion({
+                  surveyId: survey.id,
+                  sectionId: section.id,
+                  questionText: q.questionText,
+                  helpText: q.helpText || null,
+                  questionType: q.questionType,
+                  options: q.options || [],
+                  matrixRows: q.matrixRows || null,
+                  allowOther: q.allowOther || false,
+                  hasFollowUp: q.hasFollowUp || false,
+                  followUpTrigger: q.followUpTrigger || null,
+                  followUpLabel: q.followUpLabel || null,
+                  isRequired: q.isRequired ?? true,
+                  orderIndex: j,
+                });
+              }
+            }
+          }
+        }
+        
+        // Second pass: Create subsections
+        for (let i = 0; i < sectionData.length; i++) {
+          const s = sectionData[i];
+          if (s.parentSectionId) {
+            const realParentId = sectionIdMap[s.parentSectionId] || s.parentSectionId;
+            const section = await storage.createSection({
+              surveyId: survey.id,
+              title: s.title,
+              description: s.description || null,
+              orderIndex: s.orderIndex ?? i,
+              isEnabled: s.isEnabled ?? true,
+              parentSectionId: realParentId,
+            });
+            
+            if (s.questions && Array.isArray(s.questions)) {
+              for (let j = 0; j < s.questions.length; j++) {
+                const q = s.questions[j];
+                await storage.createQuestion({
+                  surveyId: survey.id,
+                  sectionId: section.id,
+                  questionText: q.questionText,
+                  helpText: q.helpText || null,
+                  questionType: q.questionType,
+                  options: q.options || [],
+                  matrixRows: q.matrixRows || null,
+                  allowOther: q.allowOther || false,
+                  hasFollowUp: q.hasFollowUp || false,
+                  followUpTrigger: q.followUpTrigger || null,
+                  followUpLabel: q.followUpLabel || null,
+                  isRequired: q.isRequired ?? true,
+                  orderIndex: j,
+                });
+              }
             }
           }
         }
@@ -219,36 +264,81 @@ export async function registerRoutes(
       await storage.deleteQuestionsBySurvey(survey.id);
       await storage.deleteSectionsBySurvey(survey.id);
 
-      // Create sections if provided
+      // Create sections if provided - two-pass for subsection support
       if (sectionData && Array.isArray(sectionData)) {
+        const sectionIdMap: Record<string, string> = {};
+        
+        // First pass: Create parent sections
         for (let i = 0; i < sectionData.length; i++) {
           const s = sectionData[i];
-          const section = await storage.createSection({
-            surveyId: survey.id,
-            title: s.title,
-            description: s.description || null,
-            orderIndex: i,
-          });
-
-          // Create questions for this section
-          if (s.questions && Array.isArray(s.questions)) {
-            for (let j = 0; j < s.questions.length; j++) {
-              const q = s.questions[j];
-              await storage.createQuestion({
-                surveyId: survey.id,
-                sectionId: section.id,
-                questionText: q.questionText,
-                helpText: q.helpText || null,
-                questionType: q.questionType,
-                options: q.options || [],
-                matrixRows: q.matrixRows || null,
-                allowOther: q.allowOther || false,
-                hasFollowUp: q.hasFollowUp || false,
-                followUpTrigger: q.followUpTrigger || null,
-                followUpLabel: q.followUpLabel || null,
-                isRequired: q.isRequired ?? true,
-                orderIndex: j,
-              });
+          if (!s.parentSectionId) {
+            const section = await storage.createSection({
+              surveyId: survey.id,
+              title: s.title,
+              description: s.description || null,
+              orderIndex: s.orderIndex ?? i,
+              isEnabled: s.isEnabled ?? true,
+              parentSectionId: null,
+            });
+            sectionIdMap[`temp-section-${i}`] = section.id;
+            if (s.id) sectionIdMap[s.id] = section.id;
+            
+            if (s.questions && Array.isArray(s.questions)) {
+              for (let j = 0; j < s.questions.length; j++) {
+                const q = s.questions[j];
+                await storage.createQuestion({
+                  surveyId: survey.id,
+                  sectionId: section.id,
+                  questionText: q.questionText,
+                  helpText: q.helpText || null,
+                  questionType: q.questionType,
+                  options: q.options || [],
+                  matrixRows: q.matrixRows || null,
+                  allowOther: q.allowOther || false,
+                  hasFollowUp: q.hasFollowUp || false,
+                  followUpTrigger: q.followUpTrigger || null,
+                  followUpLabel: q.followUpLabel || null,
+                  isRequired: q.isRequired ?? true,
+                  orderIndex: j,
+                });
+              }
+            }
+          }
+        }
+        
+        // Second pass: Create subsections
+        for (let i = 0; i < sectionData.length; i++) {
+          const s = sectionData[i];
+          if (s.parentSectionId) {
+            const realParentId = sectionIdMap[s.parentSectionId] || s.parentSectionId;
+            const section = await storage.createSection({
+              surveyId: survey.id,
+              title: s.title,
+              description: s.description || null,
+              orderIndex: s.orderIndex ?? i,
+              isEnabled: s.isEnabled ?? true,
+              parentSectionId: realParentId,
+            });
+            
+            if (s.questions && Array.isArray(s.questions)) {
+              for (let j = 0; j < s.questions.length; j++) {
+                const q = s.questions[j];
+                await storage.createQuestion({
+                  surveyId: survey.id,
+                  sectionId: section.id,
+                  questionText: q.questionText,
+                  helpText: q.helpText || null,
+                  questionType: q.questionType,
+                  options: q.options || [],
+                  matrixRows: q.matrixRows || null,
+                  allowOther: q.allowOther || false,
+                  hasFollowUp: q.hasFollowUp || false,
+                  followUpTrigger: q.followUpTrigger || null,
+                  followUpLabel: q.followUpLabel || null,
+                  isRequired: q.isRequired ?? true,
+                  orderIndex: j,
+                });
+              }
             }
           }
         }
