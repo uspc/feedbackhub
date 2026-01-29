@@ -119,6 +119,41 @@ export async function registerRoutes(
     }
   });
 
+  // Validate token and PIN for survey access
+  app.post("/api/surveys/:id/validate-access", async (req, res) => {
+    try {
+      const { token, pin } = req.body;
+      const surveyId = req.params.id;
+
+      if (!token || !pin) {
+        return res.status(400).json({ error: "Token and PIN are required" });
+      }
+
+      const invitation = await storage.getInvitationByToken(token);
+      
+      if (!invitation) {
+        return res.status(401).json({ error: "Invalid access token" });
+      }
+
+      if (invitation.surveyId !== surveyId) {
+        return res.status(401).json({ error: "Token does not match this survey" });
+      }
+
+      if (invitation.pin !== pin) {
+        return res.status(401).json({ error: "Invalid PIN" });
+      }
+
+      res.json({ 
+        valid: true, 
+        email: invitation.email,
+        message: "Access granted" 
+      });
+    } catch (error) {
+      console.error("Validate access error:", error);
+      res.status(500).json({ error: "Failed to validate access" });
+    }
+  });
+
   // Seed IT Operations Maturity Assessment survey
   app.post("/api/surveys/seed/it-operations", isAuthenticated, isElevatedUser, async (req: any, res) => {
     try {

@@ -347,26 +347,44 @@ export default function EmailDistribution() {
                     {getStatusBadge(invitation.status || "pending")}
                   </div>
                   {invitation.uniqueToken && (
-                    <div className="mt-2 flex items-center gap-2">
-                      <div className="flex-1 text-xs text-muted-foreground bg-background rounded px-2 py-1 truncate font-mono">
-                        {getSurveyUrl(invitation)}
+                    <div className="mt-2 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 text-xs text-muted-foreground bg-background rounded px-2 py-1 truncate font-mono">
+                          {getSurveyUrl(invitation)}
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => copyToClipboard(getSurveyUrl(invitation))}
+                          data-testid={`button-copy-link-${invitation.id}`}
+                        >
+                          <Copy className="h-3 w-3" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => window.open(getSurveyUrl(invitation), "_blank")}
+                          data-testid={`button-open-link-${invitation.id}`}
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                        </Button>
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => copyToClipboard(getSurveyUrl(invitation))}
-                        data-testid={`button-copy-link-${invitation.id}`}
-                      >
-                        <Copy className="h-3 w-3" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => window.open(getSurveyUrl(invitation), "_blank")}
-                        data-testid={`button-open-link-${invitation.id}`}
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                      </Button>
+                      {invitation.pin && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-muted-foreground">PIN:</span>
+                          <Badge variant="outline" className="font-mono text-sm tracking-wider">
+                            {invitation.pin}
+                          </Badge>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => copyToClipboard(invitation.pin!)}
+                            data-testid={`button-copy-pin-${invitation.id}`}
+                          >
+                            <Copy className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

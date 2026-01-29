@@ -105,6 +105,7 @@ export const emailInvitations = pgTable("email_invitations", {
   surveyId: varchar("survey_id").notNull().references(() => surveys.id, { onDelete: "cascade" }),
   email: text("email").notNull(),
   uniqueToken: varchar("unique_token").notNull().default(sql`gen_random_uuid()`),
+  pin: varchar("pin", { length: 6 }).notNull().default(sql`lpad(floor(random() * 1000000)::text, 6, '0')`),
   sentAt: timestamp("sent_at"),
   status: text("status").default("pending").$type<"pending" | "sent" | "failed" | "link_only">(),
   createdAt: timestamp("created_at").defaultNow(),

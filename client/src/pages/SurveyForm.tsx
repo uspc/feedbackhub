@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useParams, useLocation } from "wouter";
+import { useParams, useLocation, useSearch } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -31,6 +31,8 @@ import {
   ClipboardList,
   FolderOpen,
   Layers,
+  Lock,
+  KeyRound,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -87,8 +89,18 @@ function RatingInput({
 export default function SurveyForm() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
+  const searchString = useSearch();
   const [currentStep, setCurrentStep] = useState(0);
+  const [pinInput, setPinInput] = useState("");
+  const [accessGranted, setAccessGranted] = useState(false);
+  const [validatedEmail, setValidatedEmail] = useState<string | null>(null);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [isValidating, setIsValidating] = useState(false);
   const { toast } = useToast();
+
+  // Parse token from URL query params
+  const urlParams = new URLSearchParams(searchString);
+  const token = urlParams.get("token");
 
   const { data: survey, isLoading, error } = useQuery<SurveyWithQuestions>({
     queryKey: ["/api/surveys", id, "public"],
@@ -105,6 +117,48 @@ export default function SurveyForm() {
 
   // Watch all form values to trigger re-renders for canProceed validation
   const watchedValues = form.watch();
+
+  // If validated email is set, update the form
+  useEffect(() => {
+    if (validatedEmail) {
+      form.setValue("respondentEmail", validatedEmail);
+    }
+  }, [validatedEmail, form]);
+
+  const handlePinValidation = async () => {
+    if (!pinInput || pinInput.length !== 6) {
+      setPinError("Please enter a 6-digit PIN");
+      return;
+    }
+
+    setIsValidating(true);
+    setPinError(null);
+
+    try {
+      const response = await fetch(`/api/surveys/${id}/validate-access`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, pin: pinInput }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok && data.valid) {
+        setAccessGranted(true);
+        setValidatedEmail(data.email);
+        toast({
+          title: "Access Granted",
+          description: "You can now proceed with the survey.",
+        });
+      } else {
+        setPinError(data.error || "Invalid PIN. Please try again.");
+      }
+    } catch (err) {
+      setPinError("Failed to validate PIN. Please try again.");
+    } finally {
+      setIsValidating(false);
+    }
+  };
 
   const submitMutation = useMutation({
     mutationFn: async (values: ResponseFormValues) => {
@@ -150,6 +204,71 @@ export default function SurveyForm() {
           <p className="text-muted-foreground">
             This survey is not available or no longer accepting responses.
           </p>
+        </Card>
+      </div>
+    );
+  }
+
+  // If there's a token in URL and access hasn't been granted, show PIN entry
+  if (token && !accessGranted) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <Card className="w-full max-w-md p-8">
+          <div className="text-center mb-6">
+            <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
+              <Lock className="h-8 w-8 text-primary" />
+            </div>
+            <h1 className="text-xl font-bold mb-2">{survey.title}</h1>
+            <p className="text-muted-foreground">
+              Please enter your 6-digit PIN to access this survey.
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            <div>
+              <Label htmlFor="pin">Access PIN</Label>
+              <div className="flex gap-2 mt-1.5">
+                <Input
+                  id="pin"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={6}
+                  placeholder="000000"
+                  value={pinInput}
+                  onChange={(e) => {
+                    const value = e.target.value.replace(/\D/g, "").slice(0, 6);
+                    setPinInput(value);
+                    setPinError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handlePinValidation();
+                    }
+                  }}
+                  className="text-center text-2xl font-mono tracking-widest"
+                  data-testid="input-pin"
+                />
+              </div>
+              {pinError && (
+                <p className="text-sm text-destructive mt-2 flex items-center gap-1">
+                  <AlertCircle className="h-4 w-4" />
+                  {pinError}
+                </p>
+              )}
+            </div>
+
+            <Button
+              className="w-full"
+              onClick={handlePinValidation}
+              disabled={isValidating || pinInput.length !== 6}
+              data-testid="button-verify-pin"
+            >
+              <KeyRound className="h-4 w-4 mr-2" />
+              {isValidating ? "Verifying..." : "Verify PIN"}
+            </Button>
+          </div>
         </Card>
       </div>
     );

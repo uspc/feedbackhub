@@ -54,6 +54,7 @@ export interface IStorage {
 
   // Email Invitations
   getInvitations(surveyId: string): Promise<EmailInvitation[]>;
+  getInvitationByToken(token: string): Promise<EmailInvitation | undefined>;
   createInvitation(invitation: InsertEmailInvitation): Promise<EmailInvitation>;
   updateInvitation(id: string, invitation: Partial<InsertEmailInvitation>): Promise<EmailInvitation | undefined>;
 
@@ -238,6 +239,15 @@ export class DatabaseStorage implements IStorage {
       .from(emailInvitations)
       .where(eq(emailInvitations.surveyId, surveyId))
       .orderBy(desc(emailInvitations.createdAt));
+  }
+
+  async getInvitationByToken(token: string): Promise<EmailInvitation | undefined> {
+    const [invitation] = await db
+      .select()
+      .from(emailInvitations)
+      .where(eq(emailInvitations.uniqueToken, token))
+      .limit(1);
+    return invitation;
   }
 
   async createInvitation(invitation: InsertEmailInvitation): Promise<EmailInvitation> {
