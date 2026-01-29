@@ -80,7 +80,15 @@ const questionTypes: { value: QuestionType; label: string }[] = [
 const matrixRowSchema = z.object({
   id: z.string(),
   label: z.string(),
+  inputType: z.enum(["radio", "checkbox", "number", "text"]).optional(),
 });
+
+const matrixInputTypeOptions = [
+  { value: "radio", label: "Radio (single select)" },
+  { value: "checkbox", label: "Checkbox (multi-select)" },
+  { value: "number", label: "Number input" },
+  { value: "text", label: "Text input" },
+];
 
 const questionSchema = z.object({
   id: z.string().optional(),
@@ -509,22 +517,68 @@ function SortableQuestion({
               name={`sections.${sectionIndex}.questions.${qIndex}.matrixRows`}
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-xs">Row Labels (one per line)</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder="Row 1 label&#10;Row 2 label&#10;Row 3 label"
-                      value={(field.value || []).map((r: { label: string }) => r.label).join("\n")}
-                      onChange={(e) => {
-                        const rows = e.target.value.split("\n").filter(Boolean).map((label, i) => ({
-                          id: `row-${i}`,
-                          label,
-                        }));
-                        field.onChange(rows);
+                  <FormLabel className="text-xs">Matrix Rows</FormLabel>
+                  <div className="space-y-2">
+                    {(field.value || []).map((row: { id: string; label: string; inputType?: string }, rowIdx: number) => (
+                      <div key={row.id} className="flex items-center gap-2 p-2 border rounded-md bg-muted/30">
+                        <Input
+                          placeholder="Row label"
+                          value={row.label}
+                          onChange={(e) => {
+                            const updatedRows = [...(field.value || [])];
+                            updatedRows[rowIdx] = { ...updatedRows[rowIdx], label: e.target.value };
+                            field.onChange(updatedRows);
+                          }}
+                          className="flex-1"
+                          data-testid={`input-section-${sectionIndex}-matrix-row-label-${qIndex}-${rowIdx}`}
+                        />
+                        <Select
+                          value={row.inputType || "radio"}
+                          onValueChange={(value) => {
+                            const updatedRows = [...(field.value || [])];
+                            updatedRows[rowIdx] = { ...updatedRows[rowIdx], inputType: value };
+                            field.onChange(updatedRows);
+                          }}
+                        >
+                          <SelectTrigger className="w-[160px]" data-testid={`select-section-${sectionIndex}-matrix-row-type-${qIndex}-${rowIdx}`}>
+                            <SelectValue placeholder="Input type" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {matrixInputTypeOptions.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => {
+                            const updatedRows = (field.value || []).filter((_: unknown, i: number) => i !== rowIdx);
+                            field.onChange(updatedRows);
+                          }}
+                          data-testid={`button-section-${sectionIndex}-delete-matrix-row-${qIndex}-${rowIdx}`}
+                        >
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      </div>
+                    ))}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const currentRows = field.value || [];
+                        field.onChange([
+                          ...currentRows,
+                          { id: `row-${currentRows.length}`, label: "", inputType: "radio" }
+                        ]);
                       }}
-                      rows={5}
-                      data-testid={`textarea-section-${sectionIndex}-matrix-rows-${qIndex}`}
-                    />
-                  </FormControl>
+                      data-testid={`button-section-${sectionIndex}-add-matrix-row-${qIndex}`}
+                    >
+                      <Plus className="h-4 w-4 mr-1" /> Add Row
+                    </Button>
+                  </div>
                 </FormItem>
               )}
             />
@@ -1256,22 +1310,68 @@ export default function SurveyEditor() {
                                 name={`questions.${index}.matrixRows`}
                                 render={({ field }) => (
                                   <FormItem>
-                                    <FormLabel className="text-xs">Row Labels (one per line)</FormLabel>
-                                    <FormControl>
-                                      <Textarea
-                                        placeholder="Row 1 label&#10;Row 2 label&#10;Row 3 label"
-                                        value={(field.value || []).map((r: { label: string }) => r.label).join("\n")}
-                                        onChange={(e) => {
-                                          const rows = e.target.value.split("\n").filter(Boolean).map((label, i) => ({
-                                            id: `row-${i}`,
-                                            label,
-                                          }));
-                                          field.onChange(rows);
+                                    <FormLabel className="text-xs">Matrix Rows</FormLabel>
+                                    <div className="space-y-2">
+                                      {(field.value || []).map((row: { id: string; label: string; inputType?: string }, rowIdx: number) => (
+                                        <div key={row.id} className="flex items-center gap-2 p-2 border rounded-md bg-muted/30">
+                                          <Input
+                                            placeholder="Row label"
+                                            value={row.label}
+                                            onChange={(e) => {
+                                              const updatedRows = [...(field.value || [])];
+                                              updatedRows[rowIdx] = { ...updatedRows[rowIdx], label: e.target.value };
+                                              field.onChange(updatedRows);
+                                            }}
+                                            className="flex-1"
+                                            data-testid={`input-matrix-row-label-${index}-${rowIdx}`}
+                                          />
+                                          <Select
+                                            value={row.inputType || "radio"}
+                                            onValueChange={(value) => {
+                                              const updatedRows = [...(field.value || [])];
+                                              updatedRows[rowIdx] = { ...updatedRows[rowIdx], inputType: value };
+                                              field.onChange(updatedRows);
+                                            }}
+                                          >
+                                            <SelectTrigger className="w-[160px]" data-testid={`select-matrix-row-type-${index}-${rowIdx}`}>
+                                              <SelectValue placeholder="Input type" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                              {matrixInputTypeOptions.map((opt) => (
+                                                <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                                              ))}
+                                            </SelectContent>
+                                          </Select>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            onClick={() => {
+                                              const updatedRows = (field.value || []).filter((_: unknown, i: number) => i !== rowIdx);
+                                              field.onChange(updatedRows);
+                                            }}
+                                            data-testid={`button-delete-matrix-row-${index}-${rowIdx}`}
+                                          >
+                                            <Trash2 className="h-4 w-4 text-destructive" />
+                                          </Button>
+                                        </div>
+                                      ))}
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => {
+                                          const currentRows = field.value || [];
+                                          field.onChange([
+                                            ...currentRows,
+                                            { id: `row-${currentRows.length}`, label: "", inputType: "radio" }
+                                          ]);
                                         }}
-                                        rows={5}
-                                        data-testid={`textarea-matrix-rows-${index}`}
-                                      />
-                                    </FormControl>
+                                        data-testid={`button-add-matrix-row-${index}`}
+                                      >
+                                        <Plus className="h-4 w-4 mr-1" /> Add Row
+                                      </Button>
+                                    </div>
                                   </FormItem>
                                 )}
                               />

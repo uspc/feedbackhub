@@ -48,10 +48,15 @@ export const questionTypes = [
 ] as const;
 export type QuestionType = typeof questionTypes[number];
 
+// Matrix row input types
+export const matrixInputTypes = ["radio", "checkbox", "number", "text"] as const;
+export type MatrixInputType = typeof matrixInputTypes[number];
+
 // Matrix row configuration for matrix questions
 export type MatrixRow = {
   id: string;
   label: string;
+  inputType?: MatrixInputType; // Type of input for this row (defaults to "radio")
 };
 
 // Questions table
