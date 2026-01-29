@@ -325,44 +325,101 @@ export default function SurveyForm() {
           <FormField
             control={form.control}
             name={`answers.${question.id}`}
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {question.questionText}
-                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
-                </FormLabel>
-                {question.helpText && (
-                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
-                )}
-                <FormControl>
-                  <RadioGroup
-                    onValueChange={field.onChange}
-                    value={field.value as string || ""}
-                    className="space-y-2"
-                  >
-                    {(question.options || []).map((option, i) => (
-                      <div
-                        key={i}
-                        className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer"
+            render={({ field }) => {
+              const selectedValue = field.value as string || "";
+              const isOtherSelected = selectedValue.startsWith("Other:");
+              const otherText = isOtherSelected ? selectedValue.replace("Other:", "") : "";
+              const matchesTrigger = question.followUpTrigger === "Other" 
+                ? isOtherSelected 
+                : selectedValue === question.followUpTrigger;
+              const showFollowUp = question.hasFollowUp && question.followUpTrigger && matchesTrigger;
+              const followUpValue = form.watch(`answers.${question.id}_followup`) as string || "";
+              
+              return (
+                <FormItem>
+                  <FormLabel>
+                    {question.questionText}
+                    {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                  </FormLabel>
+                  {question.helpText && (
+                    <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                  )}
+                  <FormControl>
+                    <div className="space-y-2">
+                      <RadioGroup
+                        onValueChange={(val) => {
+                          if (val === "__other__") {
+                            field.onChange("Other:");
+                          } else {
+                            field.onChange(val);
+                          }
+                        }}
+                        value={isOtherSelected ? "__other__" : selectedValue}
+                        className="space-y-2"
                       >
-                        <RadioGroupItem
-                          value={option}
-                          id={`${question.id}-${i}`}
-                          data-testid={`radio-${question.id}-${i}`}
+                        {(question.options || []).map((option, i) => (
+                          <div
+                            key={i}
+                            className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer"
+                          >
+                            <RadioGroupItem
+                              value={option}
+                              id={`${question.id}-${i}`}
+                              data-testid={`radio-${question.id}-${i}`}
+                            />
+                            <Label
+                              htmlFor={`${question.id}-${i}`}
+                              className="flex-1 cursor-pointer"
+                            >
+                              {option}
+                            </Label>
+                          </div>
+                        ))}
+                        {question.allowOther && (
+                          <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer">
+                            <RadioGroupItem
+                              value="__other__"
+                              id={`${question.id}-other`}
+                              data-testid={`radio-${question.id}-other`}
+                            />
+                            <Label
+                              htmlFor={`${question.id}-other`}
+                              className="cursor-pointer"
+                            >
+                              Other
+                            </Label>
+                          </div>
+                        )}
+                      </RadioGroup>
+                      {isOtherSelected && (
+                        <Input
+                          placeholder="Please specify..."
+                          value={otherText}
+                          onChange={(e) => field.onChange(`Other:${e.target.value}`)}
+                          className="mt-2 ml-8"
+                          data-testid={`input-other-${question.id}`}
                         />
-                        <Label
-                          htmlFor={`${question.id}-${i}`}
-                          className="flex-1 cursor-pointer"
-                        >
-                          {option}
-                        </Label>
-                      </div>
-                    ))}
-                  </RadioGroup>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
+                      )}
+                      {showFollowUp && (
+                        <div className="mt-2 ml-8">
+                          <Label className="text-sm text-muted-foreground">
+                            {question.followUpLabel || "Please provide more details:"}
+                          </Label>
+                          <Input
+                            placeholder="Please provide details..."
+                            value={followUpValue}
+                            onChange={(e) => form.setValue(`answers.${question.id}_followup`, e.target.value)}
+                            className="mt-1"
+                            data-testid={`input-followup-${question.id}`}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              );
+            }}
           />
         );
 
@@ -371,51 +428,111 @@ export default function SurveyForm() {
           <FormField
             control={form.control}
             name={`answers.${question.id}`}
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {question.questionText}
-                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
-                </FormLabel>
-                {question.helpText && (
-                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
-                )}
-                <FormControl>
-                  <div className="space-y-2">
-                    {(question.options || []).map((option, i) => {
-                      const values = (field.value as string[]) || [];
-                      const isChecked = values.includes(option);
-                      return (
-                        <div
-                          key={i}
-                          className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer"
-                        >
+            render={({ field }) => {
+              const values = (field.value as string[]) || [];
+              const otherEntry = values.find(v => v.startsWith("Other:"));
+              const isOtherSelected = !!otherEntry;
+              const otherText = otherEntry ? otherEntry.replace("Other:", "") : "";
+              const regularValues = values.filter(v => !v.startsWith("Other:"));
+              const matchesTrigger = question.followUpTrigger === "Other"
+                ? isOtherSelected
+                : values.includes(question.followUpTrigger || "");
+              const hasTriggerSelected = question.hasFollowUp && question.followUpTrigger && matchesTrigger;
+              const followUpValue = form.watch(`answers.${question.id}_followup`) as string || "";
+              
+              return (
+                <FormItem>
+                  <FormLabel>
+                    {question.questionText}
+                    {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                  </FormLabel>
+                  {question.helpText && (
+                    <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                  )}
+                  <FormControl>
+                    <div className="space-y-2">
+                      {(question.options || []).map((option, i) => {
+                        const isChecked = regularValues.includes(option);
+                        return (
+                          <div
+                            key={i}
+                            className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer"
+                          >
+                            <Checkbox
+                              id={`${question.id}-${i}`}
+                              checked={isChecked}
+                              onCheckedChange={(checked) => {
+                                if (checked) {
+                                  field.onChange([...values, option]);
+                                } else {
+                                  field.onChange(values.filter((v) => v !== option));
+                                }
+                              }}
+                              data-testid={`checkbox-${question.id}-${i}`}
+                            />
+                            <Label
+                              htmlFor={`${question.id}-${i}`}
+                              className="flex-1 cursor-pointer"
+                            >
+                              {option}
+                            </Label>
+                          </div>
+                        );
+                      })}
+                      {question.allowOther && (
+                        <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer">
                           <Checkbox
-                            id={`${question.id}-${i}`}
-                            checked={isChecked}
+                            id={`${question.id}-other`}
+                            checked={isOtherSelected}
                             onCheckedChange={(checked) => {
                               if (checked) {
-                                field.onChange([...values, option]);
+                                field.onChange([...values, "Other:"]);
                               } else {
-                                field.onChange(values.filter((v) => v !== option));
+                                field.onChange(regularValues);
                               }
                             }}
-                            data-testid={`checkbox-${question.id}-${i}`}
+                            data-testid={`checkbox-${question.id}-other`}
                           />
                           <Label
-                            htmlFor={`${question.id}-${i}`}
-                            className="flex-1 cursor-pointer"
+                            htmlFor={`${question.id}-other`}
+                            className="cursor-pointer"
                           >
-                            {option}
+                            Other
                           </Label>
                         </div>
-                      );
-                    })}
-                  </div>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
+                      )}
+                      {isOtherSelected && (
+                        <Input
+                          placeholder="Please specify..."
+                          value={otherText}
+                          onChange={(e) => {
+                            const newValues = regularValues.concat([`Other:${e.target.value}`]);
+                            field.onChange(newValues);
+                          }}
+                          className="mt-2 ml-8"
+                          data-testid={`input-other-${question.id}`}
+                        />
+                      )}
+                      {hasTriggerSelected && (
+                        <div className="mt-2 ml-8">
+                          <Label className="text-sm text-muted-foreground">
+                            {question.followUpLabel || "Please provide more details:"}
+                          </Label>
+                          <Input
+                            placeholder="Please provide details..."
+                            value={followUpValue}
+                            onChange={(e) => form.setValue(`answers.${question.id}_followup`, e.target.value)}
+                            className="mt-1"
+                            data-testid={`input-followup-${question.id}`}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              );
+            }}
           />
         );
 
@@ -453,34 +570,56 @@ export default function SurveyForm() {
           <FormField
             control={form.control}
             name={`answers.${question.id}`}
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {question.questionText}
-                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
-                </FormLabel>
-                {question.helpText && (
-                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
-                )}
-                <FormControl>
-                  <RadioGroup
-                    onValueChange={field.onChange}
-                    value={field.value as string || ""}
-                    className="flex gap-4"
-                  >
-                    <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
-                      <RadioGroupItem value="Yes" id={`${question.id}-yes`} data-testid={`radio-${question.id}-yes`} />
-                      <Label htmlFor={`${question.id}-yes`} className="flex-1 cursor-pointer">Yes</Label>
+            render={({ field }) => {
+              const selectedValue = field.value as string || "";
+              const showFollowUp = question.hasFollowUp && question.followUpTrigger && selectedValue === question.followUpTrigger;
+              const followUpValue = form.watch(`answers.${question.id}_followup`) as string || "";
+              
+              return (
+                <FormItem>
+                  <FormLabel>
+                    {question.questionText}
+                    {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                  </FormLabel>
+                  {question.helpText && (
+                    <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                  )}
+                  <FormControl>
+                    <div className="space-y-2">
+                      <RadioGroup
+                        onValueChange={field.onChange}
+                        value={selectedValue}
+                        className="flex gap-4"
+                      >
+                        <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
+                          <RadioGroupItem value="Yes" id={`${question.id}-yes`} data-testid={`radio-${question.id}-yes`} />
+                          <Label htmlFor={`${question.id}-yes`} className="flex-1 cursor-pointer">Yes</Label>
+                        </div>
+                        <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
+                          <RadioGroupItem value="No" id={`${question.id}-no`} data-testid={`radio-${question.id}-no`} />
+                          <Label htmlFor={`${question.id}-no`} className="flex-1 cursor-pointer">No</Label>
+                        </div>
+                      </RadioGroup>
+                      {showFollowUp && (
+                        <div className="mt-2">
+                          <Label className="text-sm text-muted-foreground">
+                            {question.followUpLabel || "Please provide more details:"}
+                          </Label>
+                          <Input
+                            placeholder="Please provide details..."
+                            value={followUpValue}
+                            onChange={(e) => form.setValue(`answers.${question.id}_followup`, e.target.value)}
+                            className="mt-1"
+                            data-testid={`input-followup-${question.id}`}
+                          />
+                        </div>
+                      )}
                     </div>
-                    <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
-                      <RadioGroupItem value="No" id={`${question.id}-no`} data-testid={`radio-${question.id}-no`} />
-                      <Label htmlFor={`${question.id}-no`} className="flex-1 cursor-pointer">No</Label>
-                    </div>
-                  </RadioGroup>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              );
+            }}
           />
         );
 
@@ -489,38 +628,60 @@ export default function SurveyForm() {
           <FormField
             control={form.control}
             name={`answers.${question.id}`}
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {question.questionText}
-                  {question.isRequired && <span className="text-destructive ml-1">*</span>}
-                </FormLabel>
-                {question.helpText && (
-                  <p className="text-sm text-muted-foreground">{question.helpText}</p>
-                )}
-                <FormControl>
-                  <RadioGroup
-                    onValueChange={field.onChange}
-                    value={field.value as string || ""}
-                    className="flex gap-4"
-                  >
-                    <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
-                      <RadioGroupItem value="Yes" id={`${question.id}-yes`} data-testid={`radio-${question.id}-yes`} />
-                      <Label htmlFor={`${question.id}-yes`} className="flex-1 cursor-pointer">Yes</Label>
+            render={({ field }) => {
+              const selectedValue = field.value as string || "";
+              const showFollowUp = question.hasFollowUp && question.followUpTrigger && selectedValue === question.followUpTrigger;
+              const followUpValue = form.watch(`answers.${question.id}_followup`) as string || "";
+              
+              return (
+                <FormItem>
+                  <FormLabel>
+                    {question.questionText}
+                    {question.isRequired && <span className="text-destructive ml-1">*</span>}
+                  </FormLabel>
+                  {question.helpText && (
+                    <p className="text-sm text-muted-foreground">{question.helpText}</p>
+                  )}
+                  <FormControl>
+                    <div className="space-y-2">
+                      <RadioGroup
+                        onValueChange={field.onChange}
+                        value={selectedValue}
+                        className="flex gap-4"
+                      >
+                        <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
+                          <RadioGroupItem value="Yes" id={`${question.id}-yes`} data-testid={`radio-${question.id}-yes`} />
+                          <Label htmlFor={`${question.id}-yes`} className="flex-1 cursor-pointer">Yes</Label>
+                        </div>
+                        <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
+                          <RadioGroupItem value="No" id={`${question.id}-no`} data-testid={`radio-${question.id}-no`} />
+                          <Label htmlFor={`${question.id}-no`} className="flex-1 cursor-pointer">No</Label>
+                        </div>
+                        <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
+                          <RadioGroupItem value="Partial" id={`${question.id}-partial`} data-testid={`radio-${question.id}-partial`} />
+                          <Label htmlFor={`${question.id}-partial`} className="flex-1 cursor-pointer">Partial</Label>
+                        </div>
+                      </RadioGroup>
+                      {showFollowUp && (
+                        <div className="mt-2">
+                          <Label className="text-sm text-muted-foreground">
+                            {question.followUpLabel || "Please provide more details:"}
+                          </Label>
+                          <Input
+                            placeholder="Please provide details..."
+                            value={followUpValue}
+                            onChange={(e) => form.setValue(`answers.${question.id}_followup`, e.target.value)}
+                            className="mt-1"
+                            data-testid={`input-followup-${question.id}`}
+                          />
+                        </div>
+                      )}
                     </div>
-                    <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
-                      <RadioGroupItem value="No" id={`${question.id}-no`} data-testid={`radio-${question.id}-no`} />
-                      <Label htmlFor={`${question.id}-no`} className="flex-1 cursor-pointer">No</Label>
-                    </div>
-                    <div className="flex items-center space-x-3 p-3 rounded-lg border hover-elevate cursor-pointer flex-1">
-                      <RadioGroupItem value="Partial" id={`${question.id}-partial`} data-testid={`radio-${question.id}-partial`} />
-                      <Label htmlFor={`${question.id}-partial`} className="flex-1 cursor-pointer">Partial</Label>
-                    </div>
-                  </RadioGroup>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              );
+            }}
           />
         );
 

@@ -62,6 +62,10 @@ export const questions = pgTable("questions", {
   questionType: text("question_type").notNull().$type<QuestionType>(),
   options: jsonb("options").$type<string[]>(), // Column headers for matrix, options for choice questions
   matrixRows: jsonb("matrix_rows").$type<MatrixRow[]>(), // Rows for matrix questions
+  allowOther: boolean("allow_other").default(false), // Show "Other" option with free text for choice questions
+  hasFollowUp: boolean("has_follow_up").default(false), // Show follow-up text field when specific option selected
+  followUpTrigger: text("follow_up_trigger"), // Which option triggers the follow-up (e.g., "No", "Other")
+  followUpLabel: text("follow_up_label"), // Label for the follow-up text field
   isRequired: boolean("is_required").default(true),
   orderIndex: integer("order_index").notNull(),
   createdAt: timestamp("created_at").defaultNow(),

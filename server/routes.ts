@@ -164,6 +164,10 @@ export async function registerRoutes(
                 questionType: q.questionType,
                 options: q.options || [],
                 matrixRows: q.matrixRows || null,
+                allowOther: q.allowOther || false,
+                hasFollowUp: q.hasFollowUp || false,
+                followUpTrigger: q.followUpTrigger || null,
+                followUpLabel: q.followUpLabel || null,
                 isRequired: q.isRequired ?? true,
                 orderIndex: j,
               });
@@ -184,6 +188,10 @@ export async function registerRoutes(
             questionType: q.questionType,
             options: q.options || [],
             matrixRows: q.matrixRows || null,
+            allowOther: q.allowOther || false,
+            hasFollowUp: q.hasFollowUp || false,
+            followUpTrigger: q.followUpTrigger || null,
+            followUpLabel: q.followUpLabel || null,
             isRequired: q.isRequired ?? true,
             orderIndex: i,
           });
@@ -234,6 +242,10 @@ export async function registerRoutes(
                 questionType: q.questionType,
                 options: q.options || [],
                 matrixRows: q.matrixRows || null,
+                allowOther: q.allowOther || false,
+                hasFollowUp: q.hasFollowUp || false,
+                followUpTrigger: q.followUpTrigger || null,
+                followUpLabel: q.followUpLabel || null,
                 isRequired: q.isRequired ?? true,
                 orderIndex: j,
               });
@@ -254,6 +266,10 @@ export async function registerRoutes(
             questionType: q.questionType,
             options: q.options || [],
             matrixRows: q.matrixRows || null,
+            allowOther: q.allowOther || false,
+            hasFollowUp: q.hasFollowUp || false,
+            followUpTrigger: q.followUpTrigger || null,
+            followUpLabel: q.followUpLabel || null,
             isRequired: q.isRequired ?? true,
             orderIndex: i,
           });

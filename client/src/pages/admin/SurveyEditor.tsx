@@ -69,6 +69,10 @@ const questionSchema = z.object({
   questionType: z.enum(["text", "textarea", "number", "rating", "multiple_choice", "checkbox", "yes_no", "yes_no_partial", "matrix"]),
   options: z.array(z.string()).optional(),
   matrixRows: z.array(matrixRowSchema).optional(),
+  allowOther: z.boolean().optional(),
+  hasFollowUp: z.boolean().optional(),
+  followUpTrigger: z.string().optional(),
+  followUpLabel: z.string().optional(),
   isRequired: z.boolean().default(true),
   orderIndex: z.number(),
 });
@@ -157,6 +161,10 @@ export default function SurveyEditor() {
             questionType: q.questionType,
             options: q.options || [],
             matrixRows: q.matrixRows || [],
+            allowOther: q.allowOther || false,
+            hasFollowUp: q.hasFollowUp || false,
+            followUpTrigger: q.followUpTrigger || "",
+            followUpLabel: q.followUpLabel || "",
             isRequired: q.isRequired ?? true,
             orderIndex: j,
           })) || [],
@@ -168,6 +176,10 @@ export default function SurveyEditor() {
           questionType: q.questionType,
           options: q.options || [],
           matrixRows: q.matrixRows || [],
+          allowOther: q.allowOther || false,
+          hasFollowUp: q.hasFollowUp || false,
+          followUpTrigger: q.followUpTrigger || "",
+          followUpLabel: q.followUpLabel || "",
           isRequired: q.isRequired ?? true,
           orderIndex: i,
         })) || [],
@@ -706,6 +718,88 @@ export default function SurveyEditor() {
                                               )}
                                             />
                                           )}
+
+                                          {(form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "multiple_choice" ||
+                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "checkbox") && (
+                                            <FormField
+                                              control={form.control}
+                                              name={`sections.${sectionIndex}.questions.${qIndex}.allowOther`}
+                                              render={({ field }) => (
+                                                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-2">
+                                                  <FormLabel className="text-xs">Allow "Other" option with text input</FormLabel>
+                                                  <FormControl>
+                                                    <Switch
+                                                      checked={field.value || false}
+                                                      onCheckedChange={field.onChange}
+                                                      data-testid={`switch-section-${sectionIndex}-allow-other-${qIndex}`}
+                                                    />
+                                                  </FormControl>
+                                                </FormItem>
+                                              )}
+                                            />
+                                          )}
+
+                                          {(form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "multiple_choice" ||
+                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "checkbox" ||
+                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "yes_no" ||
+                                            form.watch(`sections.${sectionIndex}.questions.${qIndex}.questionType`) === "yes_no_partial") && (
+                                            <div className="space-y-2 border rounded-lg p-2">
+                                              <FormField
+                                                control={form.control}
+                                                name={`sections.${sectionIndex}.questions.${qIndex}.hasFollowUp`}
+                                                render={({ field }) => (
+                                                  <FormItem className="flex flex-row items-center justify-between">
+                                                    <FormLabel className="text-xs">Show follow-up text field</FormLabel>
+                                                    <FormControl>
+                                                      <Switch
+                                                        checked={field.value || false}
+                                                        onCheckedChange={field.onChange}
+                                                        data-testid={`switch-section-${sectionIndex}-has-followup-${qIndex}`}
+                                                      />
+                                                    </FormControl>
+                                                  </FormItem>
+                                                )}
+                                              />
+                                              {form.watch(`sections.${sectionIndex}.questions.${qIndex}.hasFollowUp`) && (
+                                                <>
+                                                  <FormField
+                                                    control={form.control}
+                                                    name={`sections.${sectionIndex}.questions.${qIndex}.followUpTrigger`}
+                                                    render={({ field }) => (
+                                                      <FormItem>
+                                                        <FormLabel className="text-xs">Show when answer is:</FormLabel>
+                                                        <FormControl>
+                                                          <Input
+                                                            placeholder="e.g., No, Other, Partial"
+                                                            {...field}
+                                                            value={field.value || ""}
+                                                            data-testid={`input-section-${sectionIndex}-followup-trigger-${qIndex}`}
+                                                          />
+                                                        </FormControl>
+                                                      </FormItem>
+                                                    )}
+                                                  />
+                                                  <FormField
+                                                    control={form.control}
+                                                    name={`sections.${sectionIndex}.questions.${qIndex}.followUpLabel`}
+                                                    render={({ field }) => (
+                                                      <FormItem>
+                                                        <FormLabel className="text-xs">Follow-up label:</FormLabel>
+                                                        <FormControl>
+                                                          <Input
+                                                            placeholder="Please explain:"
+                                                            {...field}
+                                                            value={field.value || ""}
+                                                            data-testid={`input-section-${sectionIndex}-followup-label-${qIndex}`}
+                                                          />
+                                                        </FormControl>
+                                                      </FormItem>
+                                                    )}
+                                                  />
+                                                </>
+                                              )}
+                                            </div>
+                                          )}
                                         </div>
                                         <Button
                                           type="button"
@@ -910,6 +1004,88 @@ export default function SurveyEditor() {
                                   </FormItem>
                                 )}
                               />
+                            )}
+
+                            {(form.watch(`questions.${index}.questionType`) === "multiple_choice" ||
+                              form.watch(`questions.${index}.questionType`) === "checkbox") && (
+                              <FormField
+                                control={form.control}
+                                name={`questions.${index}.allowOther`}
+                                render={({ field }) => (
+                                  <FormItem className="flex flex-row items-center justify-between rounded-lg border p-2">
+                                    <FormLabel className="text-xs">Allow "Other" option with text input</FormLabel>
+                                    <FormControl>
+                                      <Switch
+                                        checked={field.value || false}
+                                        onCheckedChange={field.onChange}
+                                        data-testid={`switch-allow-other-${index}`}
+                                      />
+                                    </FormControl>
+                                  </FormItem>
+                                )}
+                              />
+                            )}
+
+                            {(form.watch(`questions.${index}.questionType`) === "multiple_choice" ||
+                              form.watch(`questions.${index}.questionType`) === "checkbox" ||
+                              form.watch(`questions.${index}.questionType`) === "yes_no" ||
+                              form.watch(`questions.${index}.questionType`) === "yes_no_partial") && (
+                              <div className="space-y-2 border rounded-lg p-2">
+                                <FormField
+                                  control={form.control}
+                                  name={`questions.${index}.hasFollowUp`}
+                                  render={({ field }) => (
+                                    <FormItem className="flex flex-row items-center justify-between">
+                                      <FormLabel className="text-xs">Show follow-up text field</FormLabel>
+                                      <FormControl>
+                                        <Switch
+                                          checked={field.value || false}
+                                          onCheckedChange={field.onChange}
+                                          data-testid={`switch-has-followup-${index}`}
+                                        />
+                                      </FormControl>
+                                    </FormItem>
+                                  )}
+                                />
+                                {form.watch(`questions.${index}.hasFollowUp`) && (
+                                  <>
+                                    <FormField
+                                      control={form.control}
+                                      name={`questions.${index}.followUpTrigger`}
+                                      render={({ field }) => (
+                                        <FormItem>
+                                          <FormLabel className="text-xs">Show when answer is:</FormLabel>
+                                          <FormControl>
+                                            <Input
+                                              placeholder="e.g., No, Other, Partial"
+                                              {...field}
+                                              value={field.value || ""}
+                                              data-testid={`input-followup-trigger-${index}`}
+                                            />
+                                          </FormControl>
+                                        </FormItem>
+                                      )}
+                                    />
+                                    <FormField
+                                      control={form.control}
+                                      name={`questions.${index}.followUpLabel`}
+                                      render={({ field }) => (
+                                        <FormItem>
+                                          <FormLabel className="text-xs">Follow-up label:</FormLabel>
+                                          <FormControl>
+                                            <Input
+                                              placeholder="Please explain:"
+                                              {...field}
+                                              value={field.value || ""}
+                                              data-testid={`input-followup-label-${index}`}
+                                            />
+                                          </FormControl>
+                                        </FormItem>
+                                      )}
+                                    />
+                                  </>
+                                )}
+                              </div>
                             )}
                           </div>
                           <Button
