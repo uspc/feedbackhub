@@ -35,6 +35,9 @@ The server implements role-based access control with "admin" and "elevated" user
 - **Schema Location**: `shared/schema.ts` defines all database tables
 - **Migrations**: Drizzle Kit with `db:push` command for schema synchronization
 - **Key Tables**: surveys, questions, surveyResponses, emailInvitations, userRoles, users, sessions
+- **Section Features**: 
+  - `isEnabled` field to toggle sections on/off (hidden during survey filling when disabled)
+  - `parentSectionId` field for nested subsections (subsections grouped under parent sections)
 
 ### File Storage
 - **Provider**: Google Cloud Storage via Replit's object storage integration
