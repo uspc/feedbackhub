@@ -42,6 +42,7 @@ The server implements role-based access control with "admin" and "elevated" user
   - Per-row input type selection: radio (single select), checkbox (multi-select), number, or text/textarea
   - Each row can have a different input type for flexible grid-based data collection
   - Text input type uses multiline textarea for easier long text entry
+  - Layout options: "standard" (rows on left, columns on top) or "transposed" (columns on left, rows on top)
   - Answer storage: radio/checkbox store per row.id, number/text store per cellKey (row.id_colIndex)
 
 ### File Storage

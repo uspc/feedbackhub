@@ -826,6 +826,10 @@ export default function SurveyForm() {
                 }
               };
               
+              const isTransposed = question.matrixLayout === "transposed";
+              const rows = question.matrixRows || [];
+              const options = question.options || [];
+              
               return (
                 <FormItem>
                   <FormLabel>
@@ -837,37 +841,69 @@ export default function SurveyForm() {
                   )}
                   <FormControl>
                     <div className="overflow-x-auto">
-                      <table className="w-full border-collapse">
-                        <thead>
-                          <tr>
-                            <th className="text-left p-2 border-b font-medium text-sm"></th>
-                            {(question.options || []).map((option, i) => (
-                              <th key={i} className="text-center p-2 border-b font-medium text-sm min-w-[80px]">
-                                {option}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(question.matrixRows || []).map((row, rowIndex) => (
-                            <tr key={row.id} className="border-b last:border-b-0">
-                              <td className="p-2 text-sm">
-                                {row.label}
-                                {row.inputType && row.inputType !== "radio" && (
-                                  <span className="ml-1 text-xs text-muted-foreground">
-                                    ({row.inputType === "checkbox" ? "multi-select" : row.inputType})
-                                  </span>
-                                )}
-                              </td>
-                              {(question.options || []).map((option, colIndex) => (
-                                <td key={colIndex} className="text-center p-2">
-                                  {renderMatrixCell(row, option, rowIndex, colIndex)}
-                                </td>
+                      {isTransposed ? (
+                        <table className="w-full border-collapse">
+                          <thead>
+                            <tr>
+                              <th className="text-left p-2 border-b font-medium text-sm"></th>
+                              {rows.map((row, i) => (
+                                <th key={row.id} className="text-center p-2 border-b font-medium text-sm min-w-[80px]">
+                                  {row.label}
+                                  {row.inputType && row.inputType !== "radio" && (
+                                    <span className="ml-1 text-xs text-muted-foreground block">
+                                      ({row.inputType === "checkbox" ? "multi-select" : row.inputType})
+                                    </span>
+                                  )}
+                                </th>
                               ))}
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {options.map((option, optionIndex) => (
+                              <tr key={optionIndex} className="border-b last:border-b-0">
+                                <td className="p-2 text-sm font-medium">{option}</td>
+                                {rows.map((row, rowIndex) => (
+                                  <td key={row.id} className="text-center p-2">
+                                    {renderMatrixCell(row, option, rowIndex, optionIndex)}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      ) : (
+                        <table className="w-full border-collapse">
+                          <thead>
+                            <tr>
+                              <th className="text-left p-2 border-b font-medium text-sm"></th>
+                              {options.map((option, i) => (
+                                <th key={i} className="text-center p-2 border-b font-medium text-sm min-w-[80px]">
+                                  {option}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows.map((row, rowIndex) => (
+                              <tr key={row.id} className="border-b last:border-b-0">
+                                <td className="p-2 text-sm">
+                                  {row.label}
+                                  {row.inputType && row.inputType !== "radio" && (
+                                    <span className="ml-1 text-xs text-muted-foreground">
+                                      ({row.inputType === "checkbox" ? "multi-select" : row.inputType})
+                                    </span>
+                                  )}
+                                </td>
+                                {options.map((option, colIndex) => (
+                                  <td key={colIndex} className="text-center p-2">
+                                    {renderMatrixCell(row, option, rowIndex, colIndex)}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
                     </div>
                   </FormControl>
                   <FormMessage />

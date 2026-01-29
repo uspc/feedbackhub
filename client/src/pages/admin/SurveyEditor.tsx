@@ -100,6 +100,7 @@ const questionSchema = z.object({
   questionType: z.enum(["text", "textarea", "number", "rating", "multiple_choice", "checkbox", "yes_no", "yes_no_partial", "matrix"]),
   options: z.array(z.string()).optional(),
   matrixRows: z.array(matrixRowSchema).optional(),
+  matrixLayout: z.enum(["standard", "transposed"]).optional(),
   allowOther: z.boolean().optional(),
   hasFollowUp: z.boolean().optional(),
   followUpTrigger: z.string().optional(),
@@ -509,6 +510,30 @@ function SortableQuestion({
                       data-testid={`textarea-section-${sectionIndex}-options-${qIndex}`}
                     />
                   </FormControl>
+                </FormItem>
+              )}
+            />
+          )}
+
+          {questionType === "matrix" && (
+            <FormField
+              control={form.control}
+              name={`sections.${sectionIndex}.questions.${qIndex}.matrixLayout`}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs">Matrix Layout</FormLabel>
+                  <Select
+                    value={field.value || "standard"}
+                    onValueChange={field.onChange}
+                  >
+                    <SelectTrigger data-testid={`select-section-${sectionIndex}-matrix-layout-${qIndex}`}>
+                      <SelectValue placeholder="Select layout" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="standard">Standard (Rows on left, Columns on top)</SelectItem>
+                      <SelectItem value="transposed">Transposed (Columns on left, Rows on top)</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </FormItem>
               )}
             />
@@ -1302,6 +1327,30 @@ export default function SurveyEditor() {
                                         data-testid={`textarea-options-${index}`}
                                       />
                                     </FormControl>
+                                  </FormItem>
+                                )}
+                              />
+                            )}
+
+                            {form.watch(`questions.${index}.questionType`) === "matrix" && (
+                              <FormField
+                                control={form.control}
+                                name={`questions.${index}.matrixLayout`}
+                                render={({ field }) => (
+                                  <FormItem>
+                                    <FormLabel className="text-xs">Matrix Layout</FormLabel>
+                                    <Select
+                                      value={(field.value as string) || "standard"}
+                                      onValueChange={field.onChange}
+                                    >
+                                      <SelectTrigger data-testid={`select-matrix-layout-${index}`}>
+                                        <SelectValue placeholder="Select layout" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="standard">Standard (Rows on left, Columns on top)</SelectItem>
+                                        <SelectItem value="transposed">Transposed (Columns on left, Rows on top)</SelectItem>
+                                      </SelectContent>
+                                    </Select>
                                   </FormItem>
                                 )}
                               />

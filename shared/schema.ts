@@ -52,6 +52,10 @@ export type QuestionType = typeof questionTypes[number];
 export const matrixInputTypes = ["radio", "checkbox", "number", "text"] as const;
 export type MatrixInputType = typeof matrixInputTypes[number];
 
+// Matrix layout types
+export const matrixLayoutTypes = ["standard", "transposed"] as const;
+export type MatrixLayoutType = typeof matrixLayoutTypes[number];
+
 // Matrix row configuration for matrix questions
 export type MatrixRow = {
   id: string;
@@ -69,6 +73,7 @@ export const questions = pgTable("questions", {
   questionType: text("question_type").notNull().$type<QuestionType>(),
   options: jsonb("options").$type<string[]>(), // Column headers for matrix, options for choice questions
   matrixRows: jsonb("matrix_rows").$type<MatrixRow[]>(), // Rows for matrix questions
+  matrixLayout: text("matrix_layout").$type<MatrixLayoutType>().default("standard"), // Layout: standard (rows left, cols top) or transposed (cols left, rows top)
   allowOther: boolean("allow_other").default(false), // Show "Other" option with free text for choice questions
   hasFollowUp: boolean("has_follow_up").default(false), // Show follow-up text field when specific option selected
   followUpTrigger: text("follow_up_trigger"), // Which option triggers the follow-up (e.g., "No", "Other")
