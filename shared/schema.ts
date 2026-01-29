@@ -29,6 +29,8 @@ export const surveySections = pgTable("survey_sections", {
   title: text("title").notNull(),
   description: text("description"),
   orderIndex: integer("order_index").notNull(),
+  isEnabled: boolean("is_enabled").default(true), // Toggle to hide section during survey filling
+  parentSectionId: varchar("parent_section_id"), // For subsections - references parent section
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -194,10 +196,11 @@ export type InsertUserRole = z.infer<typeof insertUserRoleSchema>;
 // Section with questions type
 export type SectionWithQuestions = SurveySection & {
   questions: Question[];
+  subsections?: SectionWithQuestions[]; // Nested subsections
 };
 
 // Survey with sections and questions type
 export type SurveyWithQuestions = Survey & {
-  sections: SectionWithQuestions[];
+  sections: SectionWithQuestions[]; // Top-level sections (parentSectionId is null)
   questions: Question[]; // Questions without a section
 };
