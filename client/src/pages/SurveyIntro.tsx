@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams, useLocation } from "wouter";
+import { Link, useParams, useLocation, useSearch } from "wouter";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,6 +14,11 @@ import type { SurveyWithQuestions } from "@shared/schema";
 export default function SurveyIntro() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
+  const searchString = useSearch();
+  
+  // Preserve token when navigating to respond page
+  const urlParams = new URLSearchParams(searchString);
+  const token = urlParams.get("token");
 
   const { data: survey, isLoading, error } = useQuery<SurveyWithQuestions>({
     queryKey: ["/api/surveys", id, "public"],
@@ -121,7 +126,7 @@ export default function SurveyIntro() {
           <Button
             size="lg"
             className="px-8"
-            onClick={() => setLocation(`/survey/${id}/respond`)}
+            onClick={() => setLocation(`/survey/${id}/respond${token ? `?token=${token}` : ''}`)}
             data-testid="button-start-survey"
           >
             Start Survey
