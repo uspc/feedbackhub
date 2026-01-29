@@ -518,7 +518,6 @@ export async function registerRoutes(
 
       const host = req.get("host");
       const protocol = req.secure ? "https" : "http";
-      const surveyUrl = `${protocol}://${host}/survey/${surveyId}`;
 
       const results = [];
       for (const email of emails) {
@@ -528,6 +527,8 @@ export async function registerRoutes(
           status: "pending",
         });
 
+        // Include unique token in the survey URL
+        const surveyUrl = `${protocol}://${host}/survey/${surveyId}?token=${invitation.uniqueToken}`;
         const success = await sendSurveyInvitation(email, survey, surveyUrl);
 
         await storage.updateInvitation(invitation.id, {
@@ -542,6 +543,47 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Send invitations error:", error);
       res.status(500).json({ error: "Failed to send invitations" });
+    }
+  });
+
+  // Generate links only (without sending emails)
+  app.post("/api/invitations/generate-links", isAuthenticated, async (req, res) => {
+    try {
+      const { surveyId, emails } = req.body;
+
+      if (!surveyId || !emails || !Array.isArray(emails)) {
+        return res.status(400).json({ error: "Invalid request" });
+      }
+
+      const survey = await storage.getSurvey(surveyId);
+      if (!survey) {
+        return res.status(404).json({ error: "Survey not found" });
+      }
+
+      const host = req.get("host");
+      const protocol = req.secure ? "https" : "http";
+
+      const results = [];
+      for (const email of emails) {
+        const invitation = await storage.createInvitation({
+          surveyId,
+          email,
+          status: "link_only",
+        });
+
+        const surveyUrl = `${protocol}://${host}/survey/${surveyId}?token=${invitation.uniqueToken}`;
+        results.push({ 
+          email, 
+          url: surveyUrl,
+          token: invitation.uniqueToken,
+          invitationId: invitation.id 
+        });
+      }
+
+      res.json({ results });
+    } catch (error) {
+      console.error("Generate links error:", error);
+      res.status(500).json({ error: "Failed to generate links" });
     }
   });
 

@@ -33,10 +33,17 @@ import {
   PlusCircle,
   Trash2,
   X,
+  Link2,
+  Copy,
+  ExternalLink,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Survey, EmailInvitation } from "@shared/schema";
+
+interface InvitationWithUrl extends EmailInvitation {
+  url?: string;
+}
 
 export default function EmailDistribution() {
   const [selectedSurvey, setSelectedSurvey] = useState<string>("");
@@ -49,7 +56,7 @@ export default function EmailDistribution() {
     queryKey: ["/api/surveys"],
   });
 
-  const { data: invitations, isLoading: invitationsLoading } = useQuery<EmailInvitation[]>({
+  const { data: invitations, isLoading: invitationsLoading } = useQuery<InvitationWithUrl[]>({
     queryKey: ["/api/invitations", selectedSurvey],
     enabled: !!selectedSurvey,
   });
@@ -77,6 +84,51 @@ export default function EmailDistribution() {
       });
     },
   });
+
+  const generateLinksMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest("POST", "/api/invitations/generate-links", {
+        surveyId: selectedSurvey,
+        emails,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/invitations", selectedSurvey] });
+      toast({
+        title: "Links generated",
+        description: `Successfully generated ${emails.length} unique link(s). You can now copy and share them.`,
+      });
+      setEmails([]);
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to generate links. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const copyToClipboard = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({
+        title: "Copied!",
+        description: "Link copied to clipboard.",
+      });
+    } catch (error) {
+      toast({
+        title: "Failed to copy",
+        description: "Please select and copy the link manually.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const getSurveyUrl = (invitation: InvitationWithUrl) => {
+    const baseUrl = window.location.origin;
+    return `${baseUrl}/survey/${invitation.surveyId}?token=${invitation.uniqueToken}`;
+  };
 
   const addEmail = () => {
     const email = emailInput.trim().toLowerCase();
@@ -129,6 +181,8 @@ export default function EmailDistribution() {
         return <CheckCircle2 className="h-4 w-4 text-green-500" />;
       case "failed":
         return <AlertCircle className="h-4 w-4 text-red-500" />;
+      case "link_only":
+        return <Link2 className="h-4 w-4 text-blue-500" />;
       default:
         return <Clock className="h-4 w-4 text-yellow-500" />;
     }
@@ -140,6 +194,8 @@ export default function EmailDistribution() {
         return <Badge variant="default" className="bg-green-500">Sent</Badge>;
       case "failed":
         return <Badge variant="destructive">Failed</Badge>;
+      case "link_only":
+        return <Badge variant="default" className="bg-blue-500">Link Only</Badge>;
       default:
         return <Badge variant="secondary">Pending</Badge>;
     }
@@ -235,15 +291,27 @@ export default function EmailDistribution() {
               </div>
             )}
 
-            <Button
-              className="w-full"
-              disabled={!selectedSurvey || emails.length === 0 || sendMutation.isPending}
-              onClick={() => sendMutation.mutate()}
-              data-testid="button-send-invitations"
-            >
-              <Send className="h-4 w-4 mr-2" />
-              {sendMutation.isPending ? "Sending..." : `Send ${emails.length} Invitation(s)`}
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                className="flex-1"
+                disabled={!selectedSurvey || emails.length === 0 || sendMutation.isPending || generateLinksMutation.isPending}
+                onClick={() => sendMutation.mutate()}
+                data-testid="button-send-invitations"
+              >
+                <Send className="h-4 w-4 mr-2" />
+                {sendMutation.isPending ? "Sending..." : "Send Emails"}
+              </Button>
+              <Button
+                variant="outline"
+                className="flex-1"
+                disabled={!selectedSurvey || emails.length === 0 || sendMutation.isPending || generateLinksMutation.isPending}
+                onClick={() => generateLinksMutation.mutate()}
+                data-testid="button-generate-links"
+              >
+                <Link2 className="h-4 w-4 mr-2" />
+                {generateLinksMutation.isPending ? "Generating..." : "Generate Links"}
+              </Button>
+            </div>
           </div>
         </Card>
 
@@ -266,16 +334,41 @@ export default function EmailDistribution() {
               ))}
             </div>
           ) : invitations && invitations.length > 0 ? (
-            <div className="space-y-2 max-h-80 overflow-y-auto">
+            <div className="space-y-2 max-h-96 overflow-y-auto">
               {invitations.map((invitation) => (
                 <div
                   key={invitation.id}
-                  className="flex items-center gap-3 p-3 rounded-lg bg-muted/50"
+                  className="p-3 rounded-lg bg-muted/50"
                   data-testid={`row-invitation-${invitation.id}`}
                 >
-                  {getStatusIcon(invitation.status || "pending")}
-                  <span className="flex-1 text-sm truncate">{invitation.email}</span>
-                  {getStatusBadge(invitation.status || "pending")}
+                  <div className="flex items-center gap-3">
+                    {getStatusIcon(invitation.status || "pending")}
+                    <span className="flex-1 text-sm truncate">{invitation.email}</span>
+                    {getStatusBadge(invitation.status || "pending")}
+                  </div>
+                  {invitation.uniqueToken && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <div className="flex-1 text-xs text-muted-foreground bg-background rounded px-2 py-1 truncate font-mono">
+                        {getSurveyUrl(invitation)}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => copyToClipboard(getSurveyUrl(invitation))}
+                        data-testid={`button-copy-link-${invitation.id}`}
+                      >
+                        <Copy className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => window.open(getSurveyUrl(invitation), "_blank")}
+                        data-testid={`button-open-link-${invitation.id}`}
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
