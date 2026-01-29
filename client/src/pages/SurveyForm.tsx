@@ -210,10 +210,39 @@ export default function SurveyForm() {
     for (const question of questions) {
       if (question.isRequired) {
         const answer = form.getValues(`answers.${question.id}`);
-        if (Array.isArray(answer)) {
-          if (answer.length === 0) return false;
-        } else if (!answer && answer !== 0) {
-          return false;
+        
+        // Special handling for matrix questions
+        if (question.questionType === "matrix") {
+          const matrixValues = (answer as unknown as Record<string, string | string[]>) || {};
+          const rows = question.matrixRows || [];
+          const options = question.options || [];
+          
+          for (const row of rows) {
+            const inputType = row.inputType || "radio";
+            
+            if (inputType === "radio") {
+              // Radio: check row.id has a value
+              if (!matrixValues[row.id]) return false;
+            } else if (inputType === "checkbox") {
+              // Checkbox: check row.id has at least one value selected
+              const values = matrixValues[row.id];
+              if (!values || (Array.isArray(values) && values.length === 0)) return false;
+            } else if (inputType === "number" || inputType === "text") {
+              // Number/Text: check all cellKeys have values
+              for (let colIndex = 0; colIndex < options.length; colIndex++) {
+                const cellKey = `${row.id}_${colIndex}`;
+                const cellValue = matrixValues[cellKey];
+                if (cellValue === undefined || cellValue === null || cellValue === "") return false;
+              }
+            }
+          }
+        } else {
+          // Standard question validation
+          if (Array.isArray(answer)) {
+            if (answer.length === 0) return false;
+          } else if (!answer && answer !== 0) {
+            return false;
+          }
         }
       }
     }
@@ -718,7 +747,85 @@ export default function SurveyForm() {
             control={form.control}
             name={`answers.${question.id}`}
             render={({ field }) => {
-              const matrixValues = (field.value as unknown as Record<string, string>) || {};
+              const matrixValues = (field.value as unknown as Record<string, string | string[]>) || {};
+              
+              const renderMatrixCell = (row: { id: string; label: string; inputType?: string }, option: string, rowIndex: number, colIndex: number) => {
+                const inputType = row.inputType || "radio";
+                const cellKey = `${row.id}_${colIndex}`;
+                
+                switch (inputType) {
+                  case "radio":
+                    return (
+                      <RadioGroup
+                        value={(matrixValues[row.id] as string) || ""}
+                        onValueChange={(value) => {
+                          field.onChange({
+                            ...matrixValues,
+                            [row.id]: value,
+                          });
+                        }}
+                      >
+                        <RadioGroupItem
+                          value={option}
+                          id={`${question.id}-${row.id}-${colIndex}`}
+                          data-testid={`matrix-${question.id}-${rowIndex}-${colIndex}`}
+                        />
+                      </RadioGroup>
+                    );
+                  case "checkbox":
+                    const selectedValues = (matrixValues[row.id] as string[]) || [];
+                    const isChecked = selectedValues.includes(option);
+                    return (
+                      <Checkbox
+                        checked={isChecked}
+                        onCheckedChange={(checked) => {
+                          const newValues = checked
+                            ? [...selectedValues, option]
+                            : selectedValues.filter(v => v !== option);
+                          field.onChange({
+                            ...matrixValues,
+                            [row.id]: newValues,
+                          });
+                        }}
+                        id={`${question.id}-${row.id}-${colIndex}`}
+                        data-testid={`matrix-${question.id}-${rowIndex}-${colIndex}`}
+                      />
+                    );
+                  case "number":
+                    return (
+                      <Input
+                        type="number"
+                        value={(matrixValues[cellKey] as string) || ""}
+                        onChange={(e) => {
+                          field.onChange({
+                            ...matrixValues,
+                            [cellKey]: e.target.value,
+                          });
+                        }}
+                        className="w-20 text-center"
+                        data-testid={`matrix-${question.id}-${rowIndex}-${colIndex}`}
+                      />
+                    );
+                  case "text":
+                    return (
+                      <Input
+                        type="text"
+                        value={(matrixValues[cellKey] as string) || ""}
+                        onChange={(e) => {
+                          field.onChange({
+                            ...matrixValues,
+                            [cellKey]: e.target.value,
+                          });
+                        }}
+                        className="w-full min-w-[100px]"
+                        data-testid={`matrix-${question.id}-${rowIndex}-${colIndex}`}
+                      />
+                    );
+                  default:
+                    return null;
+                }
+              };
+              
               return (
                 <FormItem>
                   <FormLabel>
@@ -744,24 +851,17 @@ export default function SurveyForm() {
                         <tbody>
                           {(question.matrixRows || []).map((row, rowIndex) => (
                             <tr key={row.id} className="border-b last:border-b-0">
-                              <td className="p-2 text-sm">{row.label}</td>
+                              <td className="p-2 text-sm">
+                                {row.label}
+                                {row.inputType && row.inputType !== "radio" && (
+                                  <span className="ml-1 text-xs text-muted-foreground">
+                                    ({row.inputType === "checkbox" ? "multi-select" : row.inputType})
+                                  </span>
+                                )}
+                              </td>
                               {(question.options || []).map((option, colIndex) => (
                                 <td key={colIndex} className="text-center p-2">
-                                  <RadioGroup
-                                    value={matrixValues[row.id] || ""}
-                                    onValueChange={(value) => {
-                                      field.onChange({
-                                        ...matrixValues,
-                                        [row.id]: value,
-                                      });
-                                    }}
-                                  >
-                                    <RadioGroupItem
-                                      value={option}
-                                      id={`${question.id}-${row.id}-${colIndex}`}
-                                      data-testid={`matrix-${question.id}-${rowIndex}-${colIndex}`}
-                                    />
-                                  </RadioGroup>
+                                  {renderMatrixCell(row, option, rowIndex, colIndex)}
                                 </td>
                               ))}
                             </tr>

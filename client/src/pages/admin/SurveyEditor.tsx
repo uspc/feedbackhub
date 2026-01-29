@@ -32,6 +32,7 @@ import {
   ArrowLeft,
   Save,
   PlusCircle,
+  Plus,
   Trash2,
   GripVertical,
   Brain,
@@ -43,6 +44,8 @@ import {
   EyeOff,
   Layers,
 } from "lucide-react";
+
+import type { MatrixInputType } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { LogoUploader } from "@/components/LogoUploader";
@@ -536,7 +539,7 @@ function SortableQuestion({
                           value={row.inputType || "radio"}
                           onValueChange={(value) => {
                             const updatedRows = [...(field.value || [])];
-                            updatedRows[rowIdx] = { ...updatedRows[rowIdx], inputType: value };
+                            updatedRows[rowIdx] = { ...updatedRows[rowIdx], inputType: value as MatrixInputType };
                             field.onChange(updatedRows);
                           }}
                         >
@@ -1329,7 +1332,7 @@ export default function SurveyEditor() {
                                             value={row.inputType || "radio"}
                                             onValueChange={(value) => {
                                               const updatedRows = [...(field.value || [])];
-                                              updatedRows[rowIdx] = { ...updatedRows[rowIdx], inputType: value };
+                                              updatedRows[rowIdx] = { ...updatedRows[rowIdx], inputType: value as MatrixInputType };
                                               field.onChange(updatedRows);
                                             }}
                                           >
