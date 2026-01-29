@@ -576,6 +576,35 @@ export async function registerRoutes(
     }
   });
 
+  // PDF Download for individual response
+  app.get("/api/responses/:responseId/pdf", isAuthenticated, async (req, res) => {
+    try {
+      const { responseId } = req.params;
+      
+      const response = await storage.getResponse(responseId);
+      if (!response) {
+        return res.status(404).json({ error: "Response not found" });
+      }
+      
+      const survey = await storage.getSurvey(response.surveyId);
+      if (!survey) {
+        return res.status(404).json({ error: "Survey not found" });
+      }
+      
+      const questions = await storage.getQuestions(response.surveyId);
+      const pdfBuffer = await generateSurveyReport(survey, questions, response);
+      
+      const filename = `${survey.title.replace(/[^a-zA-Z0-9]/g, '_')}_${response.respondentEmail.split('@')[0]}_${new Date().toISOString().split('T')[0]}.pdf`;
+      
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(pdfBuffer);
+    } catch (error) {
+      console.error("PDF download error:", error);
+      res.status(500).json({ error: "Failed to generate PDF" });
+    }
+  });
+
   // Settings
   app.post("/api/settings", isAuthenticated, async (req, res) => {
     try {

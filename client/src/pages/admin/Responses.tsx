@@ -34,7 +34,9 @@ import {
   Brain,
   Calendar,
   Mail,
+  Download,
 } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
 import type { Survey, SurveyResponse, Question, SurveySection } from "@shared/schema";
 
 interface SurveyWithDetails extends Survey {
@@ -50,6 +52,51 @@ export default function Responses() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedSurvey, setSelectedSurvey] = useState<string>("all");
   const [viewResponse, setViewResponse] = useState<ResponseWithSurvey | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const { toast } = useToast();
+
+  const handleDownloadPdf = async (responseId: string) => {
+    try {
+      setDownloadingId(responseId);
+      const response = await fetch(`/api/responses/${responseId}/pdf`, {
+        credentials: "include",
+      });
+      
+      if (!response.ok) {
+        throw new Error("Failed to download PDF");
+      }
+      
+      const blob = await response.blob();
+      const contentDisposition = response.headers.get("Content-Disposition");
+      let filename = "survey-response.pdf";
+      if (contentDisposition) {
+        const match = contentDisposition.match(/filename="(.+)"/);
+        if (match) filename = match[1];
+      }
+      
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      
+      toast({
+        title: "Download Complete",
+        description: "PDF report has been downloaded.",
+      });
+    } catch (error) {
+      toast({
+        title: "Download Failed",
+        description: "Could not download the PDF report.",
+        variant: "destructive",
+      });
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   const { data: surveys } = useQuery<Survey[]>({
     queryKey: ["/api/surveys"],
@@ -187,15 +234,27 @@ export default function Responses() {
                     )}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setViewResponse(response)}
-                      data-testid={`button-view-${response.id}`}
-                    >
-                      <Eye className="h-4 w-4 mr-1" />
-                      View
-                    </Button>
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setViewResponse(response)}
+                        data-testid={`button-view-${response.id}`}
+                      >
+                        <Eye className="h-4 w-4 mr-1" />
+                        View
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleDownloadPdf(response.id)}
+                        disabled={downloadingId === response.id}
+                        data-testid={`button-download-pdf-${response.id}`}
+                      >
+                        <Download className="h-4 w-4 mr-1" />
+                        {downloadingId === response.id ? "..." : "PDF"}
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
