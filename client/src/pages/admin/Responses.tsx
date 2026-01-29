@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,12 @@ import {
   Calendar,
   Mail,
 } from "lucide-react";
-import type { Survey, SurveyResponse } from "@shared/schema";
+import type { Survey, SurveyResponse, Question, SurveySection } from "@shared/schema";
+
+interface SurveyWithDetails extends Survey {
+  sections?: (SurveySection & { questions?: Question[] })[];
+  questions?: Question[];
+}
 
 interface ResponseWithSurvey extends SurveyResponse {
   survey?: Survey;
@@ -53,6 +58,30 @@ export default function Responses() {
   const { data: responses, isLoading } = useQuery<ResponseWithSurvey[]>({
     queryKey: ["/api/responses", selectedSurvey],
   });
+
+  // Fetch full survey details when viewing a response
+  const { data: surveyDetails } = useQuery<SurveyWithDetails>({
+    queryKey: ["/api/surveys", viewResponse?.surveyId, "full"],
+    enabled: !!viewResponse?.surveyId,
+  });
+
+  // Build a map of questionId -> question for easy lookup
+  const questionMap = useMemo(() => {
+    const map: Record<string, Question> = {};
+    if (surveyDetails) {
+      // Get questions from sections
+      surveyDetails.sections?.forEach((section) => {
+        section.questions?.forEach((q) => {
+          map[q.id] = q;
+        });
+      });
+      // Get standalone questions
+      surveyDetails.questions?.forEach((q) => {
+        map[q.id] = q;
+      });
+    }
+    return map;
+  }, [surveyDetails]);
 
   const filteredResponses = responses?.filter((response) => {
     const matchesSearch =
@@ -228,16 +257,50 @@ export default function Responses() {
                 <div>
                   <h3 className="font-semibold mb-3">Answers</h3>
                   <div className="space-y-4">
-                    {Object.entries(viewResponse.answers).map(([questionId, answer]) => (
-                      <div key={questionId} className="p-4 rounded-lg bg-muted/50">
-                        <label className="text-sm text-muted-foreground block mb-1">
-                          Question
-                        </label>
-                        <p className="whitespace-pre-wrap">
-                          {Array.isArray(answer) ? answer.join(", ") : String(answer)}
-                        </p>
-                      </div>
-                    ))}
+                    {Object.entries(viewResponse.answers).map(([questionId, answer]) => {
+                      const question = questionMap[questionId];
+                      return (
+                        <div key={questionId} className="p-4 rounded-lg bg-muted/50">
+                          <label className="text-sm font-medium text-foreground block mb-2">
+                            {question?.questionText || `Question ${questionId.slice(0, 8)}...`}
+                          </label>
+                          {question?.questionType === "matrix" && typeof answer === "object" && !Array.isArray(answer) ? (
+                            <div className="space-y-2">
+                              {Object.entries(answer as Record<string, string | string[]>).map(([key, value]) => {
+                                // Parse matrix answer keys
+                                const isRowAnswer = !key.includes("_");
+                                let label = key;
+                                
+                                if (isRowAnswer) {
+                                  // Radio/checkbox answer - key is row.id
+                                  const row = question.matrixRows?.find((r: { id: string }) => r.id === key);
+                                  label = row?.label || key;
+                                } else {
+                                  // Number/text answer - key is row.id_colIndex
+                                  const [rowId, colIndex] = key.split("_");
+                                  const row = question.matrixRows?.find((r: { id: string }) => r.id === rowId);
+                                  const col = question.options?.[parseInt(colIndex)];
+                                  label = `${row?.label || rowId} - ${col || `Col ${colIndex}`}`;
+                                }
+                                
+                                return (
+                                  <div key={key} className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-2 text-sm">
+                                    <span className="text-muted-foreground min-w-[120px]">{label}:</span>
+                                    <span className="text-foreground">
+                                      {Array.isArray(value) ? value.join(", ") : String(value)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="whitespace-pre-wrap text-foreground">
+                              {Array.isArray(answer) ? answer.join(", ") : String(answer)}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
