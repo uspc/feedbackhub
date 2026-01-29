@@ -808,8 +808,7 @@ export default function SurveyForm() {
                     );
                   case "text":
                     return (
-                      <Input
-                        type="text"
+                      <Textarea
                         value={(matrixValues[cellKey] as string) || ""}
                         onChange={(e) => {
                           field.onChange({
@@ -817,7 +816,8 @@ export default function SurveyForm() {
                             [cellKey]: e.target.value,
                           });
                         }}
-                        className="w-full min-w-[100px]"
+                        className="w-full min-w-[150px] min-h-[80px] resize-y"
+                        placeholder="Enter text..."
                         data-testid={`matrix-${question.id}-${rowIndex}-${colIndex}`}
                       />
                     );

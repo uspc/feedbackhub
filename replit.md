@@ -39,8 +39,9 @@ The server implements role-based access control with "admin" and "elevated" user
   - `isEnabled` field to toggle sections on/off (hidden during survey filling when disabled)
   - `parentSectionId` field for nested subsections (subsections grouped under parent sections)
 - **Matrix Question Features**:
-  - Per-row input type selection: radio (single select), checkbox (multi-select), number, or text
+  - Per-row input type selection: radio (single select), checkbox (multi-select), number, or text/textarea
   - Each row can have a different input type for flexible grid-based data collection
+  - Text input type uses multiline textarea for easier long text entry
   - Answer storage: radio/checkbox store per row.id, number/text store per cellKey (row.id_colIndex)
 
 ### File Storage
