@@ -89,7 +89,7 @@ export const surveyResponses = pgTable("survey_responses", {
   surveyId: varchar("survey_id").notNull().references(() => surveys.id, { onDelete: "cascade" }),
   respondentEmail: text("respondent_email").notNull(),
   respondentName: text("respondent_name"),
-  answers: jsonb("answers").$type<Record<string, string | string[] | number>>().notNull(),
+  answers: jsonb("answers").$type<Record<string, string | string[] | number | Record<string, string | string[]>>>().notNull(),
   aiScore: integer("ai_score"),
   aiAnalysis: text("ai_analysis"),
   completedAt: timestamp("completed_at").defaultNow(),
