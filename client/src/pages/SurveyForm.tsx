@@ -39,7 +39,12 @@ import type { SurveyWithQuestions, Question, SectionWithQuestions } from "@share
 const responseFormSchema = z.object({
   respondentEmail: z.string().email("Please enter a valid email address"),
   respondentName: z.string().optional(),
-  answers: z.record(z.union([z.string(), z.array(z.string()), z.number()])),
+  answers: z.record(z.union([
+    z.string(), 
+    z.array(z.string()), 
+    z.number(),
+    z.record(z.union([z.string(), z.array(z.string())])) // For matrix questions with number/text inputs
+  ])),
 });
 
 type ResponseFormValues = z.infer<typeof responseFormSchema>;
