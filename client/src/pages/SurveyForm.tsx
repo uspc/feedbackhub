@@ -103,6 +103,10 @@ export default function SurveyForm() {
     },
   });
 
+  // Watch all form values to trigger re-renders for canProceed validation
+  const watchedAnswers = form.watch("answers");
+  const watchedEmail = form.watch("respondentEmail");
+
   const submitMutation = useMutation({
     mutationFn: async (values: ResponseFormValues) => {
       return apiRequest("POST", `/api/surveys/${id}/responses`, values);
