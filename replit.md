@@ -38,6 +38,10 @@ The server implements role-based access control with "admin" and "elevated" user
 - **Section Features**: 
   - `isEnabled` field to toggle sections on/off (hidden during survey filling when disabled)
   - `parentSectionId` field for nested subsections (subsections grouped under parent sections)
+- **Matrix Question Features**:
+  - Per-row input type selection: radio (single select), checkbox (multi-select), number, or text
+  - Each row can have a different input type for flexible grid-based data collection
+  - Answer storage: radio/checkbox store per row.id, number/text store per cellKey (row.id_colIndex)
 
 ### File Storage
 - **Provider**: Google Cloud Storage via Replit's object storage integration
