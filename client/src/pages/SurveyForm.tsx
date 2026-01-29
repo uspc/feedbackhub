@@ -614,9 +614,15 @@ export default function SurveyForm() {
                 <FormControl>
                   <Input
                     type="number"
+                    min={0}
                     placeholder="Enter a number"
                     {...field}
                     value={field.value as string || ""}
+                    onKeyDown={(e) => {
+                      if (e.key === '-' || e.key === 'e') {
+                        e.preventDefault();
+                      }
+                    }}
                     data-testid={`input-number-${question.id}`}
                   />
                 </FormControl>
@@ -800,12 +806,18 @@ export default function SurveyForm() {
                     return (
                       <Input
                         type="number"
+                        min={0}
                         value={(matrixValues[cellKey] as string) || ""}
                         onChange={(e) => {
                           field.onChange({
                             ...matrixValues,
                             [cellKey]: e.target.value,
                           });
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === '-' || e.key === 'e') {
+                            e.preventDefault();
+                          }
                         }}
                         className="w-20 text-center"
                         data-testid={`matrix-${question.id}-${rowIndex}-${colIndex}`}
