@@ -503,6 +503,18 @@ export async function registerRoutes(
     }
   });
 
+  // Get invitations by survey ID (path parameter)
+  app.get("/api/invitations/:surveyId", isAuthenticated, async (req, res) => {
+    try {
+      const { surveyId } = req.params;
+      const invitations = await storage.getInvitations(surveyId);
+      res.json(invitations);
+    } catch (error) {
+      console.error("Get invitations error:", error);
+      res.status(500).json({ error: "Failed to get invitations" });
+    }
+  });
+
   app.post("/api/invitations/send", isAuthenticated, async (req, res) => {
     try {
       const { surveyId, emails } = req.body;
