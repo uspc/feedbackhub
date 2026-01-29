@@ -61,7 +61,7 @@ export default function Responses() {
 
   // Fetch full survey details when viewing a response
   const { data: surveyDetails } = useQuery<SurveyWithDetails>({
-    queryKey: ["/api/surveys", viewResponse?.surveyId, "full"],
+    queryKey: ["/api/surveys", viewResponse?.surveyId],
     enabled: !!viewResponse?.surveyId,
   });
 
