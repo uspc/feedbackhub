@@ -155,6 +155,7 @@ export async function registerRoutes(
               description: s.description || null,
               orderIndex: s.orderIndex ?? i,
               isEnabled: s.isEnabled ?? true,
+              isCollapsed: s.isCollapsed ?? false,
               parentSectionId: null,
             });
             sectionIdMap[`temp-section-${i}`] = section.id;
@@ -194,6 +195,7 @@ export async function registerRoutes(
               description: s.description || null,
               orderIndex: s.orderIndex ?? i,
               isEnabled: s.isEnabled ?? true,
+              isCollapsed: s.isCollapsed ?? false,
               parentSectionId: realParentId,
             });
             
@@ -278,6 +280,7 @@ export async function registerRoutes(
               description: s.description || null,
               orderIndex: s.orderIndex ?? i,
               isEnabled: s.isEnabled ?? true,
+              isCollapsed: s.isCollapsed ?? false,
               parentSectionId: null,
             });
             sectionIdMap[`temp-section-${i}`] = section.id;
@@ -317,6 +320,7 @@ export async function registerRoutes(
               description: s.description || null,
               orderIndex: s.orderIndex ?? i,
               isEnabled: s.isEnabled ?? true,
+              isCollapsed: s.isCollapsed ?? false,
               parentSectionId: realParentId,
             });
             

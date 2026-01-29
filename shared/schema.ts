@@ -30,6 +30,7 @@ export const surveySections = pgTable("survey_sections", {
   description: text("description"),
   orderIndex: integer("order_index").notNull(),
   isEnabled: boolean("is_enabled").default(true), // Toggle to hide section during survey filling
+  isCollapsed: boolean("is_collapsed").default(false), // Toggle to collapse section in survey designer
   parentSectionId: varchar("parent_section_id"), // For subsections - references parent section
   createdAt: timestamp("created_at").defaultNow(),
 });

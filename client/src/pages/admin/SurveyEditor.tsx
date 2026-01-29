@@ -115,6 +115,7 @@ const sectionSchema = z.object({
   description: z.string().optional(),
   orderIndex: z.number(),
   isEnabled: z.boolean().default(true), // Toggle to hide section during survey filling
+  isCollapsed: z.boolean().default(false), // Toggle to collapse section in survey designer
   parentSectionId: z.string().nullable().optional(), // For subsections - references parent section id
   questions: z.array(questionSchema),
 });
@@ -759,6 +760,7 @@ export default function SurveyEditor() {
           description: s.description || "",
           orderIndex: i,
           isEnabled: s.isEnabled ?? true,
+          isCollapsed: s.isCollapsed ?? false,
           parentSectionId: s.parentSectionId || null,
           questions: s.questions?.map((q, j) => ({
             id: q.id,
@@ -792,9 +794,9 @@ export default function SurveyEditor() {
           orderIndex: i,
         })) || [],
       });
-      // Expand all sections by default when loading
+      // Load expanded/collapsed state from saved isCollapsed values
       const expanded: Record<number, boolean> = {};
-      survey.sections?.forEach((_, i) => { expanded[i] = true; });
+      survey.sections?.forEach((s, i) => { expanded[i] = !(s.isCollapsed ?? false); });
       setExpandedSections(expanded);
     }
   }, [survey, form]);
@@ -835,6 +837,7 @@ export default function SurveyEditor() {
       description: "",
       orderIndex: newIndex,
       isEnabled: true,
+      isCollapsed: false,
       parentSectionId: parentSectionId,
       questions: [],
     });
@@ -874,7 +877,10 @@ export default function SurveyEditor() {
   };
 
   const toggleSection = (index: number) => {
-    setExpandedSections(prev => ({ ...prev, [index]: !prev[index] }));
+    const newExpanded = !expandedSections[index];
+    setExpandedSections(prev => ({ ...prev, [index]: newExpanded }));
+    // Save collapsed state to form so it persists when saved
+    form.setValue(`sections.${index}.isCollapsed`, !newExpanded);
   };
 
   // Drag and drop sensors
