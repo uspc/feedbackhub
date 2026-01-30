@@ -98,6 +98,11 @@ export default function SurveyForm() {
   const [isValidating, setIsValidating] = useState(false);
   const { toast } = useToast();
 
+  // Scroll to top whenever step changes
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [currentStep]);
+
   // Parse token from URL query params
   const urlParams = new URLSearchParams(searchString);
   const token = urlParams.get("token");
