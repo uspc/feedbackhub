@@ -5,6 +5,7 @@ import {
   surveyResponses,
   emailInvitations,
   userRoles,
+  appSettings,
   type Survey,
   type InsertSurvey,
   type SurveySection,
@@ -65,6 +66,10 @@ export interface IStorage {
   setUserRole(role: InsertUserRole): Promise<UserRole>;
   isElevatedUser(userId: string): Promise<boolean>;
   countUserRoles(): Promise<number>;
+
+  // App Settings
+  getSetting(key: string): Promise<string | undefined>;
+  setSetting(key: string, value: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -343,6 +348,22 @@ export class DatabaseStorage implements IStorage {
   async countUserRoles(): Promise<number> {
     const result = await db.select().from(userRoles);
     return result.length;
+  }
+
+  // App Settings
+  async getSetting(key: string): Promise<string | undefined> {
+    const [setting] = await db.select().from(appSettings).where(eq(appSettings.key, key));
+    return setting?.value;
+  }
+
+  async setSetting(key: string, value: string): Promise<void> {
+    await db
+      .insert(appSettings)
+      .values({ key, value, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value, updatedAt: new Date() },
+      });
   }
 }
 

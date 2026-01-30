@@ -211,6 +211,15 @@ export type InsertEmailInvitation = z.infer<typeof insertEmailInvitationSchema>;
 export type UserRole = typeof userRoles.$inferSelect;
 export type InsertUserRole = z.infer<typeof insertUserRoleSchema>;
 
+// App settings table for storing configuration like API keys
+export const appSettings = pgTable("app_settings", {
+  key: varchar("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export type AppSetting = typeof appSettings.$inferSelect;
+
 // Section with questions type
 export type SectionWithQuestions = SurveySection & {
   questions: Question[];

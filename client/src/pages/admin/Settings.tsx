@@ -1,19 +1,25 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
+import { Badge } from "@/components/ui/badge";
 import {
   Brain,
   Mail,
   Shield,
   Settings as SettingsIcon,
   Save,
+  Key,
+  CheckCircle2,
+  XCircle,
+  Eye,
+  EyeOff,
 } from "lucide-react";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
 export default function Settings() {
@@ -22,7 +28,13 @@ export default function Settings() {
   const [smtpHost, setSmtpHost] = useState("");
   const [smtpPort, setSmtpPort] = useState("587");
   const [smtpUser, setSmtpUser] = useState("");
+  const [openaiKey, setOpenaiKey] = useState("");
+  const [showOpenaiKey, setShowOpenaiKey] = useState(false);
   const { toast } = useToast();
+
+  const { data: openaiStatus } = useQuery<{ configured: boolean }>({
+    queryKey: ["/api/settings/openai-status"],
+  });
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -46,6 +58,29 @@ export default function Settings() {
       toast({
         title: "Error",
         description: "Failed to save settings. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const saveOpenaiKeyMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest("POST", "/api/settings/openai-key", {
+        apiKey: openaiKey,
+      });
+    },
+    onSuccess: () => {
+      toast({
+        title: "OpenAI API Key saved",
+        description: "Your API key has been securely stored.",
+      });
+      setOpenaiKey("");
+      queryClient.invalidateQueries({ queryKey: ["/api/settings/openai-status"] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to save API key. Please try again.",
         variant: "destructive",
       });
     },
@@ -92,6 +127,81 @@ export default function Settings() {
                 AI scoring uses advanced language models to analyze survey responses
                 and provide insights. This can be enabled per-survey in survey settings.
               </p>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="p-6" data-testid="card-openai-settings">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="h-10 w-10 rounded-lg bg-chart-2/10 flex items-center justify-center">
+              <Key className="h-5 w-5 text-chart-2" />
+            </div>
+            <div className="flex-1">
+              <h2 className="font-semibold">OpenAI API Key</h2>
+              <p className="text-sm text-muted-foreground">Required for LLM Analysis features</p>
+            </div>
+            {openaiStatus?.configured ? (
+              <Badge variant="secondary" className="gap-1">
+                <CheckCircle2 className="h-3 w-3" />
+                Configured
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="gap-1 text-muted-foreground">
+                <XCircle className="h-3 w-3" />
+                Not Set
+              </Badge>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            <div>
+              <Label>API Key</Label>
+              <div className="flex gap-2 mt-1.5">
+                <div className="relative flex-1">
+                  <Input
+                    type={showOpenaiKey ? "text" : "password"}
+                    placeholder={openaiStatus?.configured ? "••••••••••••••••" : "sk-..."}
+                    value={openaiKey}
+                    onChange={(e) => setOpenaiKey(e.target.value)}
+                    data-testid="input-openai-key"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-0 top-0 h-full"
+                    onClick={() => setShowOpenaiKey(!showOpenaiKey)}
+                    data-testid="button-toggle-openai-visibility"
+                  >
+                    {showOpenaiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </Button>
+                </div>
+                <Button
+                  onClick={() => saveOpenaiKeyMutation.mutate()}
+                  disabled={!openaiKey || saveOpenaiKeyMutation.isPending}
+                  data-testid="button-save-openai-key"
+                >
+                  {saveOpenaiKeyMutation.isPending ? "Saving..." : "Save Key"}
+                </Button>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-lg bg-muted/50">
+              <div className="flex items-start gap-2">
+                <Shield className="h-4 w-4 text-muted-foreground mt-0.5" />
+                <p className="text-sm text-muted-foreground">
+                  Your API key is stored securely as an environment secret.
+                  Get your API key from{" "}
+                  <a
+                    href="https://platform.openai.com/api-keys"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary hover:underline"
+                  >
+                    OpenAI's dashboard
+                  </a>.
+                </p>
+              </div>
             </div>
           </div>
         </Card>

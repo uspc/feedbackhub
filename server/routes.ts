@@ -243,8 +243,13 @@ export async function registerRoutes(
       
       const { surveyId, responseIds, prompt, instructions } = parseResult.data;
 
-      if (!process.env.OPENAI_API_KEY) {
-        return res.status(400).json({ success: false, error: "OpenAI API key not configured. Please add OPENAI_API_KEY to your secrets." });
+      // Check for API key in env or database
+      let apiKey = process.env.OPENAI_API_KEY;
+      if (!apiKey) {
+        apiKey = await storage.getSetting("OPENAI_API_KEY");
+      }
+      if (!apiKey) {
+        return res.status(400).json({ success: false, error: "OpenAI API key not configured. Please add it in Settings." });
       }
 
       // Get the survey and its questions
@@ -276,7 +281,7 @@ export async function registerRoutes(
       // Import OpenAI dynamically to avoid issues if not installed
       const OpenAI = (await import("openai")).default;
       // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
-      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+      const openai = new OpenAI({ apiKey });
 
       const systemPrompt = `You are an expert survey analyst. You will analyze survey responses and provide insights based on the user's prompt.
 
@@ -868,6 +873,40 @@ ${formattedData}`;
     } catch (error) {
       console.error("Save settings error:", error);
       res.status(500).json({ error: "Failed to save settings" });
+    }
+  });
+
+  // Check OpenAI API key status
+  app.get("/api/settings/openai-status", isAuthenticated, isElevatedUser, async (req, res) => {
+    try {
+      // Check environment variable first
+      if (process.env.OPENAI_API_KEY) {
+        return res.json({ configured: true });
+      }
+      
+      // Check database setting
+      const setting = await storage.getSetting("OPENAI_API_KEY");
+      res.json({ configured: !!setting });
+    } catch (error) {
+      console.error("OpenAI status check error:", error);
+      res.status(500).json({ error: "Failed to check OpenAI status" });
+    }
+  });
+
+  // Save OpenAI API key
+  app.post("/api/settings/openai-key", isAuthenticated, isElevatedUser, async (req, res) => {
+    try {
+      const { apiKey } = req.body;
+      
+      if (!apiKey || typeof apiKey !== "string" || !apiKey.startsWith("sk-")) {
+        return res.status(400).json({ error: "Invalid API key format. Key should start with 'sk-'" });
+      }
+
+      await storage.setSetting("OPENAI_API_KEY", apiKey);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Save OpenAI key error:", error);
+      res.status(500).json({ error: "Failed to save API key" });
     }
   });
 
