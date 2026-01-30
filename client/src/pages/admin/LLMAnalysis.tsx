@@ -24,6 +24,7 @@ import {
   FileText,
   Users,
   Sparkles,
+  Download,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -158,6 +159,61 @@ export default function LLMAnalysis() {
       prompt,
       instructions,
     });
+  };
+
+  const [isExporting, setIsExporting] = useState(false);
+
+  const handleExportPDF = async () => {
+    if (!analysisResult || !selectedSurveyId || !prompt) {
+      toast({
+        title: "Nothing to export",
+        description: "Please run an analysis first before exporting.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const response = await fetch("/api/llm/export-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          surveyId: selectedSurveyId,
+          analysisResult,
+          prompt,
+          responseCount: selectedResponseIds.length,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to generate PDF");
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `llm-analysis-${Date.now()}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+
+      toast({
+        title: "PDF Exported",
+        description: "Your analysis report has been downloaded.",
+      });
+    } catch (error) {
+      toast({
+        title: "Export Failed",
+        description: "Failed to generate PDF. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
@@ -362,10 +418,28 @@ export default function LLMAnalysis() {
 
         <div className="space-y-6">
           <Card className="p-6 min-h-[600px]">
-            <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-              <CheckCircle2 className="h-5 w-5" />
-              Analysis Result
-            </h2>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold flex items-center gap-2">
+                <CheckCircle2 className="h-5 w-5" />
+                Analysis Result
+              </h2>
+              {analysisResult && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportPDF}
+                  disabled={isExporting}
+                  data-testid="button-export-pdf"
+                >
+                  {isExporting ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4 mr-2" />
+                  )}
+                  Export PDF
+                </Button>
+              )}
+            </div>
 
             {analysisMutation.isPending ? (
               <div className="flex flex-col items-center justify-center py-16">

@@ -4,7 +4,7 @@ import { storage } from "./storage";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { scoreSurveyResponse } from "./services/aiScoring";
-import { generateSurveyReport } from "./services/pdfReport";
+import { generateSurveyReport, generateLLMAnalysisReport } from "./services/pdfReport";
 import { sendSurveyInvitation, sendReportEmail } from "./services/emailService";
 import { generateCSV } from "./services/csvExport";
 import { createITOperationsSurvey } from "./seeds/itOperationsSurvey";
@@ -321,6 +321,36 @@ ${formattedData}`;
         success: false, 
         error: error.message || "Failed to perform LLM analysis" 
       });
+    }
+  });
+
+  // Export LLM Analysis as PDF
+  app.post("/api/llm/export-pdf", isAuthenticated, isElevatedUser, async (req: any, res) => {
+    try {
+      const { surveyId, analysisResult, prompt, responseCount } = req.body;
+
+      if (!surveyId || !analysisResult || !prompt) {
+        return res.status(400).json({ error: "Survey ID, analysis result, and prompt are required" });
+      }
+
+      const survey = await storage.getSurvey(surveyId);
+      if (!survey) {
+        return res.status(404).json({ error: "Survey not found" });
+      }
+
+      const pdfBuffer = await generateLLMAnalysisReport(
+        survey,
+        analysisResult,
+        prompt,
+        responseCount || 0
+      );
+
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="llm-analysis-${survey.title.replace(/[^a-z0-9]/gi, '-')}-${Date.now()}.pdf"`);
+      res.send(pdfBuffer);
+    } catch (error) {
+      console.error("Export LLM Analysis PDF error:", error);
+      res.status(500).json({ error: "Failed to generate PDF" });
     }
   });
 

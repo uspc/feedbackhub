@@ -1,6 +1,136 @@
 import PDFDocument from "pdfkit";
 import type { Survey, Question, SurveyResponse } from "@shared/schema";
 
+// Helper to parse markdown-like formatting for PDFs
+function addFormattedText(doc: PDFKit.PDFDocument, text: string, options: { x?: number; width?: number } = {}) {
+  const lines = text.split('\n');
+  const width = options.width || 500;
+  
+  for (const line of lines) {
+    // Handle headers
+    if (line.startsWith('### ')) {
+      doc.moveDown(0.5);
+      doc.fontSize(14).font('Helvetica-Bold').fillColor('#2A3547').text(line.slice(4), { width });
+      doc.moveDown(0.3);
+    } else if (line.startsWith('## ')) {
+      doc.moveDown(0.5);
+      doc.fontSize(16).font('Helvetica-Bold').fillColor('#2A3547').text(line.slice(3), { width });
+      doc.moveDown(0.3);
+    } else if (line.startsWith('# ')) {
+      doc.moveDown(0.5);
+      doc.fontSize(18).font('Helvetica-Bold').fillColor('#5D87FF').text(line.slice(2), { width });
+      doc.moveDown(0.3);
+    } else if (line.startsWith('- ') || line.startsWith('* ')) {
+      // Bullet points
+      doc.fontSize(11).font('Helvetica').fillColor('#5A6A85').text(`•  ${line.slice(2)}`, { width, indent: 15 });
+    } else if (/^\d+\.\s/.test(line)) {
+      // Numbered lists
+      doc.fontSize(11).font('Helvetica').fillColor('#5A6A85').text(line, { width, indent: 10 });
+    } else if (line.startsWith('**') && line.endsWith('**')) {
+      // Bold text
+      doc.fontSize(11).font('Helvetica-Bold').fillColor('#2A3547').text(line.slice(2, -2), { width });
+    } else if (line.trim() === '') {
+      doc.moveDown(0.5);
+    } else {
+      // Regular text
+      doc.fontSize(11).font('Helvetica').fillColor('#5A6A85').text(line, { width });
+    }
+  }
+}
+
+export async function generateLLMAnalysisReport(
+  survey: Survey,
+  analysisResult: string,
+  prompt: string,
+  responseCount: number
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({ margin: 50, size: 'A4' });
+      const chunks: Buffer[] = [];
+
+      doc.on("data", (chunk) => chunks.push(chunk));
+      doc.on("end", () => resolve(Buffer.concat(chunks)));
+      doc.on("error", reject);
+
+      // Header with branding
+      doc
+        .fontSize(24)
+        .font("Helvetica-Bold")
+        .fillColor("#5D87FF")
+        .text("LLM Analysis Report", { align: "center" });
+
+      doc.moveDown(0.5);
+
+      // Survey info
+      doc
+        .fontSize(16)
+        .font("Helvetica-Bold")
+        .fillColor("#2A3547")
+        .text(survey.title, { align: "center" });
+
+      doc.moveDown();
+
+      // Report metadata box
+      const metaY = doc.y;
+      doc
+        .rect(50, metaY, 495, 60)
+        .fill("#F5F7FF");
+
+      doc
+        .fontSize(10)
+        .font("Helvetica")
+        .fillColor("#5A6A85")
+        .text(`Generated: ${new Date().toLocaleString()}`, 65, metaY + 12)
+        .text(`Responses Analyzed: ${responseCount}`, 65, metaY + 26)
+        .text(`Analysis Prompt: ${prompt.slice(0, 80)}${prompt.length > 80 ? '...' : ''}`, 65, metaY + 40);
+
+      doc.y = metaY + 75;
+
+      // Separator
+      doc
+        .moveTo(50, doc.y)
+        .lineTo(545, doc.y)
+        .strokeColor("#E0E5EC")
+        .stroke();
+
+      doc.moveDown();
+
+      // Analysis Title
+      doc
+        .fontSize(16)
+        .font("Helvetica-Bold")
+        .fillColor("#2A3547")
+        .text("Analysis Results");
+
+      doc.moveDown(0.5);
+
+      // Analysis content with formatting
+      addFormattedText(doc, analysisResult, { width: 495 });
+
+      // Footer on each page
+      const range = doc.bufferedPageRange();
+      for (let i = range.start; i < range.start + range.count; i++) {
+        doc.switchToPage(i);
+        doc
+          .fontSize(9)
+          .font("Helvetica")
+          .fillColor("#A0AEC0")
+          .text(
+            `SurveyPro LLM Analysis Report - Page ${i + 1}`,
+            50,
+            doc.page.height - 40,
+            { align: "center", width: 495 }
+          );
+      }
+
+      doc.end();
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
 export async function generateSurveyReport(
   survey: Survey,
   questions: Question[],
