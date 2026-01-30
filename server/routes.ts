@@ -334,7 +334,7 @@ ${formattedData}`;
         result,
         responseCount: selectedResponses.length,
         tokensUsed,
-        createdBy: req.user.id,
+        createdBy: req.user.claims.sub,
       });
 
       res.json({ 
