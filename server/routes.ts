@@ -8,6 +8,7 @@ import { generateSurveyReport, generateLLMAnalysisReport } from "./services/pdfR
 import { sendSurveyInvitation, sendReportEmail } from "./services/emailService";
 import { generateCSV } from "./services/csvExport";
 import { createITOperationsSurvey } from "./seeds/itOperationsSurvey";
+import { encrypt, decrypt, isEncrypted } from "./encryption";
 import {
   insertSurveySchema,
   insertQuestionSchema,
@@ -15,6 +16,24 @@ import {
   insertSurveySectionSchema,
 } from "@shared/schema";
 import { z } from "zod";
+
+async function getDecryptedApiKey(): Promise<string | undefined> {
+  if (process.env.OPENAI_API_KEY) {
+    return process.env.OPENAI_API_KEY;
+  }
+  
+  const setting = await storage.getSetting("OPENAI_API_KEY");
+  if (!setting) return undefined;
+  
+  try {
+    if (isEncrypted(setting)) {
+      return decrypt(setting);
+    }
+    return setting;
+  } catch {
+    return undefined;
+  }
+}
 
 // Middleware to check if user has elevated permissions (admin or elevated role)
 const isElevatedUser: RequestHandler = async (req: any, res, next) => {
@@ -243,11 +262,8 @@ export async function registerRoutes(
       
       const { surveyId, responseIds, prompt, instructions } = parseResult.data;
 
-      // Check for API key in env or database
-      let apiKey = process.env.OPENAI_API_KEY;
-      if (!apiKey) {
-        apiKey = await storage.getSetting("OPENAI_API_KEY");
-      }
+      // Check for API key (encrypted in database)
+      const apiKey = await getDecryptedApiKey();
       if (!apiKey) {
         return res.status(400).json({ success: false, error: "OpenAI API key not configured. Please add it in Settings." });
       }
@@ -958,21 +974,17 @@ ${formattedData}`;
   // Check OpenAI API key status
   app.get("/api/settings/openai-status", isAuthenticated, isElevatedUser, async (req, res) => {
     try {
-      // Check environment variable first
-      if (process.env.OPENAI_API_KEY) {
-        return res.json({ configured: true });
-      }
-      
-      // Check database setting
-      const setting = await storage.getSetting("OPENAI_API_KEY");
-      res.json({ configured: !!setting });
+      // Check if we have a valid decryptable API key
+      const apiKey = await getDecryptedApiKey();
+      res.json({ configured: !!apiKey });
     } catch (error) {
-      console.error("OpenAI status check error:", error);
+      // Never log details that might contain sensitive info
+      console.error("OpenAI status check error");
       res.status(500).json({ error: "Failed to check OpenAI status" });
     }
   });
 
-  // Save OpenAI API key
+  // Save OpenAI API key (encrypted)
   app.post("/api/settings/openai-key", isAuthenticated, isElevatedUser, async (req, res) => {
     try {
       const { apiKey } = req.body;
@@ -981,10 +993,13 @@ ${formattedData}`;
         return res.status(400).json({ error: "Invalid API key format. Key should start with 'sk-'" });
       }
 
-      await storage.setSetting("OPENAI_API_KEY", apiKey);
+      // Encrypt the API key before storing
+      const encryptedKey = encrypt(apiKey);
+      await storage.setSetting("OPENAI_API_KEY", encryptedKey);
       res.json({ success: true });
     } catch (error) {
-      console.error("Save OpenAI key error:", error);
+      // Never log the API key
+      console.error("Save OpenAI key error: Failed to save");
       res.status(500).json({ error: "Failed to save API key" });
     }
   });

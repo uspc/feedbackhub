@@ -1,15 +1,38 @@
 import OpenAI from "openai";
 import type { Question, SurveyResponse } from "@shared/schema";
+import { storage } from "../storage";
+import { decrypt, isEncrypted } from "../encryption";
 
 // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
 let openai: OpenAI | null = null;
+let cachedApiKey: string | null = null;
 
-function getOpenAIClient(): OpenAI {
-  if (!process.env.OPENAI_API_KEY) {
+async function getDecryptedApiKey(): Promise<string | undefined> {
+  if (process.env.OPENAI_API_KEY) {
+    return process.env.OPENAI_API_KEY;
+  }
+  
+  const setting = await storage.getSetting("OPENAI_API_KEY");
+  if (!setting) return undefined;
+  
+  try {
+    if (isEncrypted(setting)) {
+      return decrypt(setting);
+    }
+    return setting;
+  } catch {
+    return undefined;
+  }
+}
+
+async function getOpenAIClient(): Promise<OpenAI> {
+  const apiKey = await getDecryptedApiKey();
+  if (!apiKey) {
     throw new Error("OpenAI API key not configured");
   }
-  if (!openai) {
-    openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  if (!openai || cachedApiKey !== apiKey) {
+    openai = new OpenAI({ apiKey });
+    cachedApiKey = apiKey;
   }
   return openai;
 }
@@ -23,7 +46,8 @@ export async function scoreSurveyResponse(
   questions: Question[],
   response: SurveyResponse
 ): Promise<AIScoreResult> {
-  if (!process.env.OPENAI_API_KEY) {
+  const apiKey = await getDecryptedApiKey();
+  if (!apiKey) {
     throw new Error("OpenAI API key not configured");
   }
 
@@ -45,7 +69,7 @@ Provide your response in JSON format with exactly these fields:
 }`;
 
   try {
-    const client = getOpenAIClient();
+    const client = await getOpenAIClient();
     const completion = await client.chat.completions.create({
       model: "gpt-5",
       messages: [
