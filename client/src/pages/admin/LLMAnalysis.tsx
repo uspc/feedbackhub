@@ -106,6 +106,9 @@ export default function LLMAnalysis() {
     },
   });
 
+  // Compute completed responses for filtering
+  const completedResponses = responses?.filter((r) => r.status === "completed") || [];
+
   const handleTemplateChange = (templateName: string) => {
     setSelectedTemplate(templateName);
     const template = defaultPromptTemplates.find((t) => t.name === templateName);
@@ -124,13 +127,19 @@ export default function LLMAnalysis() {
   };
 
   const handleSelectAll = () => {
-    if (responses) {
-      if (selectedResponseIds.length === responses.length) {
+    if (completedResponses.length > 0) {
+      if (selectedResponseIds.length === completedResponses.length) {
         setSelectedResponseIds([]);
       } else {
-        setSelectedResponseIds(responses.map((r) => r.id));
+        setSelectedResponseIds(completedResponses.map((r) => r.id));
       }
     }
+  };
+
+  // Clear selected responses when survey changes
+  const handleSurveyChange = (surveyId: string) => {
+    setSelectedSurveyId(surveyId);
+    setSelectedResponseIds([]);
   };
 
   const handleRunAnalysis = () => {
@@ -150,8 +159,6 @@ export default function LLMAnalysis() {
       instructions,
     });
   };
-
-  const completedResponses = responses?.filter((r) => r.status === "completed") || [];
 
   return (
     <div className="space-y-6">
@@ -181,10 +188,7 @@ export default function LLMAnalysis() {
                 ) : (
                   <Select
                     value={selectedSurveyId}
-                    onValueChange={(value) => {
-                      setSelectedSurveyId(value);
-                      setSelectedResponseIds([]);
-                    }}
+                    onValueChange={handleSurveyChange}
                   >
                     <SelectTrigger data-testid="select-survey">
                       <SelectValue placeholder="Choose a survey..." />
