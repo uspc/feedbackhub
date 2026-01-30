@@ -43,6 +43,7 @@ import {
   Eye,
   EyeOff,
   Layers,
+  FlaskConical,
 } from "lucide-react";
 
 import type { MatrixInputType } from "@shared/schema";
@@ -129,6 +130,7 @@ const surveyFormSchema = z.object({
   logoUrl: z.string().nullable().optional(),
   isActive: z.boolean().default(true),
   aiScoringEnabled: z.boolean().default(false),
+  enableTestMode: z.boolean().default(false),
   sections: z.array(sectionSchema),
   questions: z.array(questionSchema), // Questions without a section
 });
@@ -728,6 +730,7 @@ export default function SurveyEditor() {
       logoUrl: null,
       isActive: true,
       aiScoringEnabled: false,
+      enableTestMode: false,
       sections: [],
       questions: [],
     },
@@ -754,6 +757,7 @@ export default function SurveyEditor() {
         logoUrl: survey.logoUrl,
         isActive: survey.isActive ?? true,
         aiScoringEnabled: survey.aiScoringEnabled ?? false,
+        enableTestMode: survey.enableTestMode ?? false,
         sections: survey.sections?.map((s, i) => ({
           id: s.id,
           title: s.title,
@@ -1597,6 +1601,30 @@ export default function SurveyEditor() {
                             checked={field.value}
                             onCheckedChange={field.onChange}
                             data-testid="switch-ai-scoring"
+                          />
+                        </FormControl>
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="enableTestMode"
+                    render={({ field }) => (
+                      <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
+                        <div className="space-y-0.5">
+                          <FormLabel className="flex items-center gap-2">
+                            <FlaskConical className="h-4 w-4 text-orange-500" />
+                            Test Mode
+                          </FormLabel>
+                          <FormDescription className="text-xs">
+                            Show button to populate test data
+                          </FormDescription>
+                        </div>
+                        <FormControl>
+                          <Switch
+                            checked={field.value}
+                            onCheckedChange={field.onChange}
+                            data-testid="switch-test-mode"
                           />
                         </FormControl>
                       </FormItem>

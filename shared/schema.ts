@@ -17,6 +17,7 @@ export const surveys = pgTable("surveys", {
   logoUrl: text("logo_url"),
   isActive: boolean("is_active").default(true),
   aiScoringEnabled: boolean("ai_scoring_enabled").default(false),
+  enableTestMode: boolean("enable_test_mode").default(false),
   createdBy: varchar("created_by").notNull(),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),

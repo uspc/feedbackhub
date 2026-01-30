@@ -33,6 +33,7 @@ import {
   Layers,
   Lock,
   KeyRound,
+  FlaskConical,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -481,6 +482,81 @@ export default function SurveyForm() {
     if (currentStep > 0) {
       setCurrentStep(currentStep - 1);
     }
+  };
+
+  // Generate test data for all questions
+  const populateTestData = () => {
+    if (!survey) return;
+    
+    const testAnswers: Record<string, string | string[] | number | Record<string, string | string[]>> = {};
+    
+    // Gather all questions from sections and standalone
+    const allQuestions: Question[] = [
+      ...survey.questions,
+      ...survey.sections.flatMap(s => s.questions),
+    ];
+    
+    allQuestions.forEach((question) => {
+      switch (question.questionType) {
+        case "text":
+          testAnswers[question.id] = `Test response for ${question.questionText.slice(0, 30)}`;
+          break;
+        case "textarea":
+          testAnswers[question.id] = `This is a sample detailed response for testing purposes. It provides meaningful content for the question: "${question.questionText.slice(0, 50)}..."`;
+          break;
+        case "number":
+          testAnswers[question.id] = 42;
+          break;
+        case "multiple_choice":
+        case "yes_no":
+        case "yes_no_partial":
+          if (question.options && question.options.length > 0) {
+            testAnswers[question.id] = question.options[0];
+          }
+          break;
+        case "checkbox":
+          if (question.options && question.options.length > 0) {
+            testAnswers[question.id] = [question.options[0]];
+          }
+          break;
+        case "rating":
+          testAnswers[question.id] = "4";
+          break;
+        case "matrix":
+          if (question.matrixRows && question.options) {
+            const matrixAnswer: Record<string, string | string[]> = {};
+            const columns = question.options;
+            question.matrixRows.forEach((row) => {
+              const inputType = row.inputType || "radio";
+              if (inputType === "radio" && columns.length > 0) {
+                matrixAnswer[row.id] = columns[0];
+              } else if (inputType === "checkbox" && columns.length > 0) {
+                matrixAnswer[row.id] = [columns[0]];
+              } else if (inputType === "number") {
+                columns.forEach((_: string, colIndex: number) => {
+                  matrixAnswer[`${row.id}_${colIndex}`] = "5";
+                });
+              } else if (inputType === "text") {
+                columns.forEach((_: string, colIndex: number) => {
+                  matrixAnswer[`${row.id}_${colIndex}`] = "Test value";
+                });
+              }
+            });
+            testAnswers[question.id] = matrixAnswer;
+          }
+          break;
+      }
+    });
+    
+    // Set test email and name
+    form.setValue("respondentEmail", "test@example.com");
+    form.setValue("respondentName", "Test User");
+    form.setValue("answers", testAnswers);
+    
+    toast({
+      title: "Test Data Populated",
+      description: "Survey form has been filled with sample data.",
+    });
   };
 
   const renderQuestion = (question: Question) => {
@@ -1299,7 +1375,7 @@ export default function SurveyForm() {
           </form>
         </Form>
 
-        <div className="p-6 border-t bg-muted/30 flex items-center justify-between">
+        <div className="p-6 border-t bg-muted/30 flex items-center justify-between gap-2">
           <Button
             type="button"
             variant="ghost"
@@ -1310,12 +1386,25 @@ export default function SurveyForm() {
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back
           </Button>
-          <Button
-            type="button"
-            onClick={handleNext}
-            disabled={!canProceed() || submitMutation.isPending}
-            data-testid="button-next"
-          >
+          <div className="flex items-center gap-2">
+            {survey?.enableTestMode && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={populateTestData}
+                className="border-orange-500 text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-950"
+                data-testid="button-populate-test-data"
+              >
+                <FlaskConical className="h-4 w-4 mr-2" />
+                Fill Test Data
+              </Button>
+            )}
+            <Button
+              type="button"
+              onClick={handleNext}
+              disabled={!canProceed() || submitMutation.isPending}
+              data-testid="button-next"
+            >
             {currentStep === totalSteps - 1 ? (
               <>
                 {submitMutation.isPending ? "Submitting..." : "Submit"}
@@ -1327,7 +1416,8 @@ export default function SurveyForm() {
                 <ArrowRight className="h-4 w-4 ml-2" />
               </>
             )}
-          </Button>
+            </Button>
+          </div>
         </div>
       </Card>
     </div>
