@@ -14,6 +14,7 @@ import SurveyEditor from "@/pages/admin/SurveyEditor";
 import Responses from "@/pages/admin/Responses";
 import EmailDistribution from "@/pages/admin/EmailDistribution";
 import ExportData from "@/pages/admin/ExportData";
+import LLMAnalysis from "@/pages/admin/LLMAnalysis";
 import Settings from "@/pages/admin/Settings";
 import SurveyIntro from "@/pages/SurveyIntro";
 import SurveyForm from "@/pages/SurveyForm";
@@ -91,6 +92,12 @@ function Router() {
       <Route path="/admin/export">
         <AdminLayout>
           <ExportData />
+        </AdminLayout>
+      </Route>
+      
+      <Route path="/admin/llm">
+        <AdminLayout>
+          <LLMAnalysis />
         </AdminLayout>
       </Route>
       

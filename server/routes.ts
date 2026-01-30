@@ -223,6 +223,102 @@ export async function registerRoutes(
     }
   });
 
+  // LLM Analysis endpoint - analyze selected survey responses with custom prompts
+  const llmAnalyzeSchema = z.object({
+    surveyId: z.string().min(1, "Survey ID is required"),
+    responseIds: z.array(z.string()).min(1, "At least one response ID is required"),
+    prompt: z.string().min(1, "Prompt is required"),
+    instructions: z.string().optional(),
+  });
+
+  app.post("/api/llm/analyze", isAuthenticated, isElevatedUser, async (req: any, res) => {
+    try {
+      const parseResult = llmAnalyzeSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          success: false, 
+          error: parseResult.error.errors.map(e => e.message).join(", ")
+        });
+      }
+      
+      const { surveyId, responseIds, prompt, instructions } = parseResult.data;
+
+      if (!process.env.OPENAI_API_KEY) {
+        return res.status(400).json({ success: false, error: "OpenAI API key not configured. Please add OPENAI_API_KEY to your secrets." });
+      }
+
+      // Get the survey and its questions
+      const survey = await storage.getSurvey(surveyId);
+      if (!survey) {
+        return res.status(404).json({ success: false, error: "Survey not found" });
+      }
+
+      const questions = await storage.getQuestions(surveyId);
+      
+      // Get the selected responses
+      const allResponses = await storage.getResponses(surveyId);
+      const selectedResponses = allResponses.filter((r) => responseIds.includes(r.id));
+
+      if (selectedResponses.length === 0) {
+        return res.status(400).json({ success: false, error: "No matching responses found" });
+      }
+
+      // Format the data for the LLM
+      const formattedData = selectedResponses.map((response, index) => {
+        const answersFormatted = questions.map((q) => {
+          const answer = response.answers[q.id];
+          return `Q: ${q.questionText}\nA: ${typeof answer === 'object' ? JSON.stringify(answer) : answer || 'No answer'}`;
+        }).join('\n\n');
+
+        return `--- Response ${index + 1} (${response.respondentEmail}) ---\n${answersFormatted}`;
+      }).join('\n\n');
+
+      // Import OpenAI dynamically to avoid issues if not installed
+      const OpenAI = (await import("openai")).default;
+      // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
+      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+      const systemPrompt = `You are an expert survey analyst. You will analyze survey responses and provide insights based on the user's prompt.
+
+Survey: ${survey.title}
+${survey.description ? `Description: ${survey.description}` : ''}
+
+${instructions ? `Additional Instructions: ${instructions}` : ''}
+
+Respond with clear, structured analysis.`;
+
+      const userPrompt = `${prompt}
+
+Here are the survey responses to analyze:
+
+${formattedData}`;
+
+      const response = await openai.chat.completions.create({
+        model: "gpt-5",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        max_completion_tokens: 4096,
+      });
+
+      const result = response.choices[0]?.message?.content || "No analysis generated";
+      const tokensUsed = response.usage?.total_tokens || 0;
+
+      res.json({ 
+        success: true, 
+        result,
+        tokensUsed,
+      });
+    } catch (error: any) {
+      console.error("LLM Analysis error:", error);
+      res.status(500).json({ 
+        success: false, 
+        error: error.message || "Failed to perform LLM analysis" 
+      });
+    }
+  });
+
   // Seed IT Operations Maturity Assessment survey
   app.post("/api/surveys/seed/it-operations", isAuthenticated, isElevatedUser, async (req: any, res) => {
     try {

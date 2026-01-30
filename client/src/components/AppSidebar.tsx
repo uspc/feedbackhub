@@ -8,6 +8,7 @@ import {
   Download,
   LogOut,
   PlusCircle,
+  Brain,
 } from "lucide-react";
 import {
   Sidebar,
@@ -50,6 +51,11 @@ const mainMenuItems = [
     title: "Export Data",
     url: "/admin/export",
     icon: Download,
+  },
+  {
+    title: "LLM Analysis",
+    url: "/admin/llm",
+    icon: Brain,
   },
 ];
 

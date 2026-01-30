@@ -1,0 +1,397 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Brain,
+  Send,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+  FileText,
+  Users,
+  Sparkles,
+} from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import type { Survey, SurveyResponse } from "@shared/schema";
+
+interface LLMAnalysisResult {
+  success: boolean;
+  result?: string;
+  error?: string;
+  tokensUsed?: number;
+}
+
+const defaultPromptTemplates = [
+  {
+    name: "Summary Analysis",
+    prompt: "Analyze the following survey responses and provide a comprehensive summary of the key findings, trends, and notable patterns.",
+    instructions: "Focus on identifying common themes, sentiment trends, and actionable insights. Structure your response with clear sections.",
+  },
+  {
+    name: "Sentiment Analysis",
+    prompt: "Perform a detailed sentiment analysis on these survey responses.",
+    instructions: "Rate overall sentiment (positive/neutral/negative), identify emotional patterns, and highlight any concerning or exceptionally positive feedback.",
+  },
+  {
+    name: "Improvement Recommendations",
+    prompt: "Based on these survey responses, what improvements or changes would you recommend?",
+    instructions: "Provide specific, actionable recommendations prioritized by impact. Include both quick wins and longer-term strategic improvements.",
+  },
+  {
+    name: "Custom",
+    prompt: "",
+    instructions: "",
+  },
+];
+
+export default function LLMAnalysis() {
+  const { toast } = useToast();
+  const [selectedSurveyId, setSelectedSurveyId] = useState<string>("");
+  const [selectedResponseIds, setSelectedResponseIds] = useState<string[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [instructions, setInstructions] = useState("");
+  const [selectedTemplate, setSelectedTemplate] = useState("");
+  const [analysisResult, setAnalysisResult] = useState<string | null>(null);
+
+  const { data: surveys, isLoading: surveysLoading } = useQuery<Survey[]>({
+    queryKey: ["/api/surveys"],
+  });
+
+  const { data: responses, isLoading: responsesLoading } = useQuery<SurveyResponse[]>({
+    queryKey: ["/api/surveys", selectedSurveyId, "responses"],
+    enabled: !!selectedSurveyId,
+  });
+
+  const analysisMutation = useMutation({
+    mutationFn: async (data: { surveyId: string; responseIds: string[]; prompt: string; instructions: string }) => {
+      const res = await apiRequest("POST", "/api/llm/analyze", data);
+      return res.json() as Promise<LLMAnalysisResult>;
+    },
+    onSuccess: (data) => {
+      if (data.success && data.result) {
+        setAnalysisResult(data.result);
+        toast({
+          title: "Analysis Complete",
+          description: `Successfully analyzed ${selectedResponseIds.length} response(s).`,
+        });
+      } else {
+        toast({
+          title: "Analysis Failed",
+          description: data.error || "Unknown error occurred",
+          variant: "destructive",
+        });
+      }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Analysis Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleTemplateChange = (templateName: string) => {
+    setSelectedTemplate(templateName);
+    const template = defaultPromptTemplates.find((t) => t.name === templateName);
+    if (template) {
+      setPrompt(template.prompt);
+      setInstructions(template.instructions);
+    }
+  };
+
+  const handleResponseToggle = (responseId: string) => {
+    setSelectedResponseIds((prev) =>
+      prev.includes(responseId)
+        ? prev.filter((id) => id !== responseId)
+        : [...prev, responseId]
+    );
+  };
+
+  const handleSelectAll = () => {
+    if (responses) {
+      if (selectedResponseIds.length === responses.length) {
+        setSelectedResponseIds([]);
+      } else {
+        setSelectedResponseIds(responses.map((r) => r.id));
+      }
+    }
+  };
+
+  const handleRunAnalysis = () => {
+    if (!selectedSurveyId || selectedResponseIds.length === 0 || !prompt) {
+      toast({
+        title: "Missing Information",
+        description: "Please select a survey, at least one response, and enter a prompt.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    analysisMutation.mutate({
+      surveyId: selectedSurveyId,
+      responseIds: selectedResponseIds,
+      prompt,
+      instructions,
+    });
+  };
+
+  const completedResponses = responses?.filter((r) => r.status === "completed") || [];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-3">
+          <Brain className="h-8 w-8 text-primary" />
+          LLM Analysis
+        </h1>
+        <p className="text-muted-foreground mt-1">
+          Use AI to analyze survey responses with custom prompts and instructions
+        </p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-6">
+          <Card className="p-6">
+            <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
+              <FileText className="h-5 w-5" />
+              Configuration
+            </h2>
+
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label>Select Survey</Label>
+                {surveysLoading ? (
+                  <Skeleton className="h-10 w-full" />
+                ) : (
+                  <Select
+                    value={selectedSurveyId}
+                    onValueChange={(value) => {
+                      setSelectedSurveyId(value);
+                      setSelectedResponseIds([]);
+                    }}
+                  >
+                    <SelectTrigger data-testid="select-survey">
+                      <SelectValue placeholder="Choose a survey..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {surveys?.map((survey) => (
+                        <SelectItem key={survey.id} value={survey.id}>
+                          {survey.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+
+              <Separator />
+
+              <div className="space-y-2">
+                <Label>Prompt Template</Label>
+                <Select value={selectedTemplate} onValueChange={handleTemplateChange}>
+                  <SelectTrigger data-testid="select-template">
+                    <SelectValue placeholder="Choose a template or write custom..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {defaultPromptTemplates.map((template) => (
+                      <SelectItem key={template.name} value={template.name}>
+                        {template.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="prompt">Prompt</Label>
+                <Textarea
+                  id="prompt"
+                  placeholder="Enter your prompt for the LLM..."
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  rows={4}
+                  data-testid="input-prompt"
+                />
+                <p className="text-xs text-muted-foreground">
+                  This is the main question or task for the AI to perform.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="instructions">Additional Instructions</Label>
+                <Textarea
+                  id="instructions"
+                  placeholder="Optional: Add specific instructions for how the AI should format or structure its response..."
+                  value={instructions}
+                  onChange={(e) => setInstructions(e.target.value)}
+                  rows={3}
+                  data-testid="input-instructions"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Guide the AI on output format, focus areas, or constraints.
+                </p>
+              </div>
+            </div>
+          </Card>
+
+          <Card className="p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold flex items-center gap-2">
+                <Users className="h-5 w-5" />
+                Select Responses
+              </h2>
+              {completedResponses.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSelectAll}
+                  data-testid="button-select-all"
+                >
+                  {selectedResponseIds.length === completedResponses.length
+                    ? "Deselect All"
+                    : "Select All"}
+                </Button>
+              )}
+            </div>
+
+            {!selectedSurveyId ? (
+              <div className="text-center py-8 text-muted-foreground">
+                <AlertCircle className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                <p>Select a survey to view responses</p>
+              </div>
+            ) : responsesLoading ? (
+              <div className="space-y-2">
+                {[1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
+                ))}
+              </div>
+            ) : completedResponses.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">
+                <AlertCircle className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                <p>No completed responses for this survey</p>
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {completedResponses.map((response) => (
+                  <div
+                    key={response.id}
+                    className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors hover-elevate ${
+                      selectedResponseIds.includes(response.id)
+                        ? "border-primary bg-primary/5"
+                        : ""
+                    }`}
+                    onClick={() => handleResponseToggle(response.id)}
+                    data-testid={`response-item-${response.id}`}
+                  >
+                    <Checkbox
+                      checked={selectedResponseIds.includes(response.id)}
+                      onCheckedChange={() => handleResponseToggle(response.id)}
+                      data-testid={`checkbox-response-${response.id}`}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium truncate">
+                        {response.respondentEmail}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {response.respondentName || "Anonymous"} •{" "}
+                        {response.completedAt ? new Date(response.completedAt).toLocaleDateString() : "N/A"}
+                      </p>
+                    </div>
+                    {response.aiScore && (
+                      <Badge variant="secondary">
+                        Score: {response.aiScore}
+                      </Badge>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {selectedResponseIds.length > 0 && (
+              <p className="text-sm text-muted-foreground mt-3">
+                {selectedResponseIds.length} response(s) selected
+              </p>
+            )}
+          </Card>
+
+          <Button
+            onClick={handleRunAnalysis}
+            disabled={
+              analysisMutation.isPending ||
+              !selectedSurveyId ||
+              selectedResponseIds.length === 0 ||
+              !prompt
+            }
+            className="w-full"
+            size="lg"
+            data-testid="button-run-analysis"
+          >
+            {analysisMutation.isPending ? (
+              <>
+                <Loader2 className="h-5 w-5 mr-2 animate-spin" />
+                Analyzing...
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-5 w-5 mr-2" />
+                Run Analysis
+              </>
+            )}
+          </Button>
+        </div>
+
+        <div className="space-y-6">
+          <Card className="p-6 min-h-[600px]">
+            <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5" />
+              Analysis Result
+            </h2>
+
+            {analysisMutation.isPending ? (
+              <div className="flex flex-col items-center justify-center py-16">
+                <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
+                <p className="text-muted-foreground">Analyzing responses...</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  This may take a moment depending on the amount of data
+                </p>
+              </div>
+            ) : analysisResult ? (
+              <div className="prose prose-sm dark:prose-invert max-w-none">
+                <div className="whitespace-pre-wrap bg-muted/30 rounded-lg p-4 text-sm">
+                  {analysisResult}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-16 text-center">
+                <Brain className="h-16 w-16 text-muted-foreground/30 mb-4" />
+                <p className="text-muted-foreground">
+                  Configure your analysis and click "Run Analysis" to see results
+                </p>
+                <p className="text-xs text-muted-foreground mt-2 max-w-md">
+                  Select a survey, choose responses to analyze, and provide a prompt
+                  describing what insights you're looking for.
+                </p>
+              </div>
+            )}
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
