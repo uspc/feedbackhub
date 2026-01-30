@@ -310,10 +310,22 @@ ${formattedData}`;
       const result = response.choices[0]?.message?.content || "No analysis generated";
       const tokensUsed = response.usage?.total_tokens || 0;
 
+      // Save analysis to history
+      const savedAnalysis = await storage.createLLMAnalysis({
+        surveyId,
+        prompt,
+        instructions: instructions || null,
+        result,
+        responseCount: selectedResponses.length,
+        tokensUsed,
+        createdBy: req.user.id,
+      });
+
       res.json({ 
         success: true, 
         result,
         tokensUsed,
+        analysisId: savedAnalysis.id,
       });
     } catch (error: any) {
       console.error("LLM Analysis error:", error);
@@ -321,6 +333,43 @@ ${formattedData}`;
         success: false, 
         error: error.message || "Failed to perform LLM analysis" 
       });
+    }
+  });
+
+  // Get LLM Analysis History
+  app.get("/api/llm/analyses", isAuthenticated, isElevatedUser, async (req: any, res) => {
+    try {
+      const surveyId = req.query.surveyId as string | undefined;
+      const analyses = await storage.getLLMAnalyses(surveyId);
+      res.json(analyses);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // Get single LLM Analysis
+  app.get("/api/llm/analyses/:id", isAuthenticated, isElevatedUser, async (req: any, res) => {
+    try {
+      const analysis = await storage.getLLMAnalysis(req.params.id);
+      if (!analysis) {
+        return res.status(404).json({ error: "Analysis not found" });
+      }
+      res.json(analysis);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // Delete LLM Analysis
+  app.delete("/api/llm/analyses/:id", isAuthenticated, isElevatedUser, async (req: any, res) => {
+    try {
+      const deleted = await storage.deleteLLMAnalysis(req.params.id);
+      if (!deleted) {
+        return res.status(404).json({ error: "Analysis not found" });
+      }
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
     }
   });
 

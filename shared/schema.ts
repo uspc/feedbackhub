@@ -220,6 +220,27 @@ export const appSettings = pgTable("app_settings", {
 
 export type AppSetting = typeof appSettings.$inferSelect;
 
+// LLM Analysis History table
+export const llmAnalyses = pgTable("llm_analyses", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  surveyId: varchar("survey_id").notNull().references(() => surveys.id, { onDelete: "cascade" }),
+  prompt: text("prompt").notNull(),
+  instructions: text("instructions"),
+  result: text("result").notNull(),
+  responseCount: integer("response_count").notNull(),
+  tokensUsed: integer("tokens_used"),
+  createdBy: varchar("created_by").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertLLMAnalysisSchema = createInsertSchema(llmAnalyses).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type LLMAnalysis = typeof llmAnalyses.$inferSelect;
+export type InsertLLMAnalysis = z.infer<typeof insertLLMAnalysisSchema>;
+
 // Section with questions type
 export type SectionWithQuestions = SurveySection & {
   questions: Question[];

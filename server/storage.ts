@@ -6,6 +6,7 @@ import {
   emailInvitations,
   userRoles,
   appSettings,
+  llmAnalyses,
   type Survey,
   type InsertSurvey,
   type SurveySection,
@@ -20,6 +21,8 @@ import {
   type InsertUserRole,
   type SurveyWithQuestions,
   type SectionWithQuestions,
+  type LLMAnalysis,
+  type InsertLLMAnalysis,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, inArray } from "drizzle-orm";
@@ -70,6 +73,12 @@ export interface IStorage {
   // App Settings
   getSetting(key: string): Promise<string | undefined>;
   setSetting(key: string, value: string): Promise<void>;
+
+  // LLM Analyses
+  getLLMAnalyses(surveyId?: string): Promise<LLMAnalysis[]>;
+  getLLMAnalysis(id: string): Promise<LLMAnalysis | undefined>;
+  createLLMAnalysis(analysis: InsertLLMAnalysis): Promise<LLMAnalysis>;
+  deleteLLMAnalysis(id: string): Promise<boolean>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -364,6 +373,40 @@ export class DatabaseStorage implements IStorage {
         target: appSettings.key,
         set: { value, updatedAt: new Date() },
       });
+  }
+
+  // LLM Analyses
+  async getLLMAnalyses(surveyId?: string): Promise<LLMAnalysis[]> {
+    if (surveyId) {
+      return db
+        .select()
+        .from(llmAnalyses)
+        .where(eq(llmAnalyses.surveyId, surveyId))
+        .orderBy(desc(llmAnalyses.createdAt));
+    }
+    return db.select().from(llmAnalyses).orderBy(desc(llmAnalyses.createdAt));
+  }
+
+  async getLLMAnalysis(id: string): Promise<LLMAnalysis | undefined> {
+    const [analysis] = await db
+      .select()
+      .from(llmAnalyses)
+      .where(eq(llmAnalyses.id, id))
+      .limit(1);
+    return analysis;
+  }
+
+  async createLLMAnalysis(analysis: InsertLLMAnalysis): Promise<LLMAnalysis> {
+    const [created] = await db.insert(llmAnalyses).values(analysis).returning();
+    return created;
+  }
+
+  async deleteLLMAnalysis(id: string): Promise<boolean> {
+    const result = await db
+      .delete(llmAnalyses)
+      .where(eq(llmAnalyses.id, id))
+      .returning();
+    return result.length > 0;
   }
 }
 

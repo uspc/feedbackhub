@@ -16,6 +16,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Brain,
   Send,
   Loader2,
@@ -25,10 +31,14 @@ import {
   Users,
   Sparkles,
   Download,
+  History,
+  Eye,
+  Trash2,
+  Clock,
 } from "lucide-react";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { Survey, SurveyResponse } from "@shared/schema";
+import type { Survey, SurveyResponse, LLMAnalysis as LLMAnalysisType } from "@shared/schema";
 
 interface LLMAnalysisResult {
   success: boolean;
@@ -78,6 +88,15 @@ export default function LLMAnalysis() {
     enabled: !!selectedSurveyId,
   });
 
+  // Fetch analysis history
+  const { data: analysisHistory, isLoading: historyLoading } = useQuery<LLMAnalysisType[]>({
+    queryKey: ["/api/llm/analyses"],
+  });
+
+  // State for viewing historical analysis
+  const [viewingAnalysis, setViewingAnalysis] = useState<LLMAnalysisType | null>(null);
+  const [exportingId, setExportingId] = useState<string | null>(null);
+
   const analysisMutation = useMutation({
     mutationFn: async (data: { surveyId: string; responseIds: string[]; prompt: string; instructions: string }) => {
       const res = await apiRequest("POST", "/api/llm/analyze", data);
@@ -86,6 +105,8 @@ export default function LLMAnalysis() {
     onSuccess: (data) => {
       if (data.success && data.result) {
         setAnalysisResult(data.result);
+        // Invalidate history cache to show new analysis
+        queryClient.invalidateQueries({ queryKey: ["/api/llm/analyses"] });
         toast({
           title: "Analysis Complete",
           description: `Successfully analyzed ${selectedResponseIds.length} response(s).`,
@@ -214,6 +235,92 @@ export default function LLMAnalysis() {
     } finally {
       setIsExporting(false);
     }
+  };
+
+  // Export historical analysis as PDF
+  const handleExportHistoricalPDF = async (analysis: LLMAnalysisType) => {
+    setExportingId(analysis.id);
+    try {
+      const response = await fetch("/api/llm/export-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          surveyId: analysis.surveyId,
+          analysisResult: analysis.result,
+          prompt: analysis.prompt,
+          responseCount: analysis.responseCount,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to generate PDF");
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `llm-analysis-${analysis.id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+
+      toast({
+        title: "PDF Exported",
+        description: "Your analysis report has been downloaded.",
+      });
+    } catch (error) {
+      toast({
+        title: "Export Failed",
+        description: "Failed to generate PDF. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setExportingId(null);
+    }
+  };
+
+  // Delete analysis mutation
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("DELETE", `/api/llm/analyses/${id}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/llm/analyses"] });
+      toast({
+        title: "Analysis Deleted",
+        description: "The analysis has been removed from history.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Delete Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Get survey name by ID
+  const getSurveyName = (surveyId: string) => {
+    const survey = surveys?.find((s) => s.id === surveyId);
+    return survey?.title || "Unknown Survey";
+  };
+
+  // Format date for display
+  const formatDate = (dateStr: string | Date | null) => {
+    if (!dateStr) return "Unknown";
+    const date = new Date(dateStr);
+    return date.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   };
 
   return (
@@ -470,6 +577,170 @@ export default function LLMAnalysis() {
           </Card>
         </div>
       </div>
+
+      {/* Analysis History Section */}
+      <Card className="p-6">
+        <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
+          <History className="h-5 w-5" />
+          Analysis History
+        </h2>
+
+        {historyLoading ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-20 w-full" />
+            ))}
+          </div>
+        ) : analysisHistory && analysisHistory.length > 0 ? (
+          <div className="space-y-3">
+            {analysisHistory.map((analysis) => (
+              <div
+                key={analysis.id}
+                className="border rounded-lg p-4 hover-elevate"
+                data-testid={`analysis-history-item-${analysis.id}`}
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap mb-1">
+                      <Badge variant="secondary" className="text-xs">
+                        <FileText className="h-3 w-3 mr-1" />
+                        {getSurveyName(analysis.surveyId)}
+                      </Badge>
+                      <Badge variant="outline" className="text-xs">
+                        <Users className="h-3 w-3 mr-1" />
+                        {analysis.responseCount} responses
+                      </Badge>
+                      {analysis.tokensUsed && (
+                        <Badge variant="outline" className="text-xs">
+                          <Sparkles className="h-3 w-3 mr-1" />
+                          {analysis.tokensUsed.toLocaleString()} tokens
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-sm text-muted-foreground line-clamp-2 mb-1">
+                      {analysis.prompt}
+                    </p>
+                    <p className="text-xs text-muted-foreground flex items-center gap-1">
+                      <Clock className="h-3 w-3" />
+                      {formatDate(analysis.createdAt)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setViewingAnalysis(analysis)}
+                      data-testid={`button-view-analysis-${analysis.id}`}
+                    >
+                      <Eye className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleExportHistoricalPDF(analysis)}
+                      disabled={exportingId === analysis.id}
+                      data-testid={`button-download-analysis-${analysis.id}`}
+                    >
+                      {exportingId === analysis.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => deleteMutation.mutate(analysis.id)}
+                      disabled={deleteMutation.isPending}
+                      data-testid={`button-delete-analysis-${analysis.id}`}
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center py-12 text-center">
+            <History className="h-12 w-12 text-muted-foreground/30 mb-3" />
+            <p className="text-muted-foreground">No analysis history yet</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Run your first analysis to see it here
+            </p>
+          </div>
+        )}
+      </Card>
+
+      {/* View Analysis Dialog */}
+      <Dialog open={!!viewingAnalysis} onOpenChange={() => setViewingAnalysis(null)}>
+        <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Brain className="h-5 w-5" />
+              Analysis Details
+            </DialogTitle>
+          </DialogHeader>
+          {viewingAnalysis && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="secondary">
+                  <FileText className="h-3 w-3 mr-1" />
+                  {getSurveyName(viewingAnalysis.surveyId)}
+                </Badge>
+                <Badge variant="outline">
+                  <Users className="h-3 w-3 mr-1" />
+                  {viewingAnalysis.responseCount} responses
+                </Badge>
+                <Badge variant="outline">
+                  <Clock className="h-3 w-3 mr-1" />
+                  {formatDate(viewingAnalysis.createdAt)}
+                </Badge>
+              </div>
+
+              <div>
+                <Label className="text-sm font-medium">Prompt</Label>
+                <p className="text-sm text-muted-foreground mt-1 bg-muted/30 rounded-lg p-3">
+                  {viewingAnalysis.prompt}
+                </p>
+              </div>
+
+              {viewingAnalysis.instructions && (
+                <div>
+                  <Label className="text-sm font-medium">Instructions</Label>
+                  <p className="text-sm text-muted-foreground mt-1 bg-muted/30 rounded-lg p-3">
+                    {viewingAnalysis.instructions}
+                  </p>
+                </div>
+              )}
+
+              <Separator />
+
+              <div>
+                <Label className="text-sm font-medium">Result</Label>
+                <div className="whitespace-pre-wrap bg-muted/30 rounded-lg p-4 text-sm mt-1 max-h-[400px] overflow-y-auto">
+                  {viewingAnalysis.result}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => handleExportHistoricalPDF(viewingAnalysis)}
+                  disabled={exportingId === viewingAnalysis.id}
+                >
+                  {exportingId === viewingAnalysis.id ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4 mr-2" />
+                  )}
+                  Export PDF
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
