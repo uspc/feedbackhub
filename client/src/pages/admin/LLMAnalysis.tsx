@@ -73,7 +73,7 @@ export default function LLMAnalysis() {
   });
 
   const { data: responses, isLoading: responsesLoading } = useQuery<SurveyResponse[]>({
-    queryKey: ["/api/surveys", selectedSurveyId, "responses"],
+    queryKey: ["/api/responses", selectedSurveyId],
     enabled: !!selectedSurveyId,
   });
 
