@@ -294,9 +294,21 @@ export async function registerRoutes(
         return `--- Response ${index + 1} (${response.respondentEmail}) ---\n${answersFormatted}`;
       }).join('\n\n');
 
-      // Import OpenAI dynamically to avoid issues if not installed
+      // Import OpenAI and get LLM configuration
       const OpenAI = (await import("openai")).default;
-      // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
+      const { defaultLLMConfig, llmConfigKeys } = await import("./config/llmDefaults");
+      const savedSettings = await storage.getSettings([...llmConfigKeys]);
+      
+      // Build effective config (saved values override defaults)
+      const llmConfig = {
+        model: savedSettings["llm_model"] || defaultLLMConfig.model,
+        maxTokens: parseInt(savedSettings["llm_max_tokens"]) || defaultLLMConfig.maxTokens,
+        temperature: parseFloat(savedSettings["llm_temperature"]) || defaultLLMConfig.temperature,
+        topP: parseFloat(savedSettings["llm_top_p"]) || defaultLLMConfig.topP,
+        frequencyPenalty: parseFloat(savedSettings["llm_frequency_penalty"]) || defaultLLMConfig.frequencyPenalty,
+        presencePenalty: parseFloat(savedSettings["llm_presence_penalty"]) || defaultLLMConfig.presencePenalty,
+      };
+      
       const openai = new OpenAI({ apiKey });
 
       const systemPrompt = `You are an expert survey analyst. You will analyze survey responses and provide insights based on the user's prompt.
@@ -315,12 +327,16 @@ Here are the survey responses to analyze:
 ${formattedData}`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-5",
+        model: llmConfig.model,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
         ],
-        max_completion_tokens: 4096,
+        max_completion_tokens: llmConfig.maxTokens,
+        temperature: llmConfig.temperature,
+        top_p: llmConfig.topP,
+        frequency_penalty: llmConfig.frequencyPenalty,
+        presence_penalty: llmConfig.presencePenalty,
       });
 
       const result = response.choices[0]?.message?.content || "No analysis generated";
@@ -1001,6 +1017,93 @@ ${formattedData}`;
       // Never log the API key
       console.error("Save OpenAI key error: Failed to save");
       res.status(500).json({ error: "Failed to save API key" });
+    }
+  });
+
+  // Get LLM configuration (with defaults)
+  app.get("/api/settings/llm-config", isAuthenticated, isElevatedUser, async (req, res) => {
+    try {
+      const { defaultLLMConfig, llmConfigKeys } = await import("./config/llmDefaults");
+      const savedSettings = await storage.getSettings([...llmConfigKeys]);
+      
+      const config = {
+        model: savedSettings["llm_model"] || defaultLLMConfig.model,
+        maxTokens: parseInt(savedSettings["llm_max_tokens"]) || defaultLLMConfig.maxTokens,
+        temperature: parseFloat(savedSettings["llm_temperature"]) || defaultLLMConfig.temperature,
+        topP: parseFloat(savedSettings["llm_top_p"]) || defaultLLMConfig.topP,
+        frequencyPenalty: parseFloat(savedSettings["llm_frequency_penalty"]) || defaultLLMConfig.frequencyPenalty,
+        presencePenalty: parseFloat(savedSettings["llm_presence_penalty"]) || defaultLLMConfig.presencePenalty,
+      };
+      
+      res.json({ config, defaults: defaultLLMConfig });
+    } catch (error) {
+      console.error("Get LLM config error:", error);
+      res.status(500).json({ error: "Failed to get LLM configuration" });
+    }
+  });
+
+  // Save LLM configuration
+  app.post("/api/settings/llm-config", isAuthenticated, isElevatedUser, async (req, res) => {
+    try {
+      const { model, maxTokens, temperature, topP, frequencyPenalty, presencePenalty } = req.body;
+      
+      if (model !== undefined) {
+        await storage.setSetting("llm_model", String(model));
+      }
+      if (maxTokens !== undefined) {
+        const tokens = parseInt(maxTokens);
+        if (isNaN(tokens) || tokens < 100 || tokens > 128000) {
+          return res.status(400).json({ error: "Max tokens must be between 100 and 128000" });
+        }
+        await storage.setSetting("llm_max_tokens", String(tokens));
+      }
+      if (temperature !== undefined) {
+        const temp = parseFloat(temperature);
+        if (isNaN(temp) || temp < 0 || temp > 2) {
+          return res.status(400).json({ error: "Temperature must be between 0 and 2" });
+        }
+        await storage.setSetting("llm_temperature", String(temp));
+      }
+      if (topP !== undefined) {
+        const tp = parseFloat(topP);
+        if (isNaN(tp) || tp < 0 || tp > 1) {
+          return res.status(400).json({ error: "Top P must be between 0 and 1" });
+        }
+        await storage.setSetting("llm_top_p", String(tp));
+      }
+      if (frequencyPenalty !== undefined) {
+        const fp = parseFloat(frequencyPenalty);
+        if (isNaN(fp) || fp < 0 || fp > 2) {
+          return res.status(400).json({ error: "Frequency penalty must be between 0 and 2" });
+        }
+        await storage.setSetting("llm_frequency_penalty", String(fp));
+      }
+      if (presencePenalty !== undefined) {
+        const pp = parseFloat(presencePenalty);
+        if (isNaN(pp) || pp < 0 || pp > 2) {
+          return res.status(400).json({ error: "Presence penalty must be between 0 and 2" });
+        }
+        await storage.setSetting("llm_presence_penalty", String(pp));
+      }
+      
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Save LLM config error:", error);
+      res.status(500).json({ error: "Failed to save LLM configuration" });
+    }
+  });
+
+  // Reset LLM configuration to defaults
+  app.post("/api/settings/llm-config/reset", isAuthenticated, isElevatedUser, async (req, res) => {
+    try {
+      const { llmConfigKeys } = await import("./config/llmDefaults");
+      for (const key of llmConfigKeys) {
+        await storage.setSetting(key, "");
+      }
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Reset LLM config error:", error);
+      res.status(500).json({ error: "Failed to reset LLM configuration" });
     }
   });
 

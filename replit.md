@@ -52,6 +52,14 @@ The server implements role-based access control with "admin" and "elevated" user
 
 ### Core Services
 - **AI Scoring**: OpenAI GPT integration for analyzing survey responses and generating scores
+- **LLM Configuration**: Configurable LLM parameters stored in database with defaults from `server/config/llmDefaults.ts`
+  - Model selection (gpt-5, gpt-4o, gpt-4o-mini, etc.)
+  - Max tokens (100 - 128,000)
+  - Temperature (0 - 2)
+  - Top P (0 - 1)
+  - Frequency penalty (0 - 2)
+  - Presence penalty (0 - 2)
+- **API Key Encryption**: OpenAI API keys encrypted with AES-256-GCM before database storage (uses SESSION_SECRET)
 - **PDF Generation**: PDFKit for creating survey response reports
 - **Email Service**: Nodemailer with configurable SMTP (Ethereal for development)
 - **CSV Export**: Custom service for bulk data exports

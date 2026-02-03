@@ -73,6 +73,7 @@ export interface IStorage {
   // App Settings
   getSetting(key: string): Promise<string | undefined>;
   setSetting(key: string, value: string): Promise<void>;
+  getSettings(keys: string[]): Promise<Record<string, string>>;
 
   // LLM Analyses
   getLLMAnalyses(surveyId?: string): Promise<LLMAnalysis[]>;
@@ -373,6 +374,19 @@ export class DatabaseStorage implements IStorage {
         target: appSettings.key,
         set: { value, updatedAt: new Date() },
       });
+  }
+
+  async getSettings(keys: string[]): Promise<Record<string, string>> {
+    if (keys.length === 0) return {};
+    const settings = await db
+      .select()
+      .from(appSettings)
+      .where(inArray(appSettings.key, keys));
+    const result: Record<string, string> = {};
+    for (const setting of settings) {
+      result[setting.key] = setting.value;
+    }
+    return result;
   }
 
   // LLM Analyses

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,14 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
+import { Slider } from "@/components/ui/slider";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Brain,
   Mail,
@@ -18,9 +26,25 @@ import {
   XCircle,
   Eye,
   EyeOff,
+  Cpu,
+  RotateCcw,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+
+interface LLMConfig {
+  model: string;
+  maxTokens: number;
+  temperature: number;
+  topP: number;
+  frequencyPenalty: number;
+  presencePenalty: number;
+}
+
+interface LLMConfigResponse {
+  config: LLMConfig;
+  defaults: LLMConfig;
+}
 
 export default function Settings() {
   const [aiScoringGlobal, setAiScoringGlobal] = useState(false);
@@ -30,11 +54,36 @@ export default function Settings() {
   const [smtpUser, setSmtpUser] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [showOpenaiKey, setShowOpenaiKey] = useState(false);
+  
+  // LLM Config state
+  const [llmModel, setLlmModel] = useState("");
+  const [llmMaxTokens, setLlmMaxTokens] = useState(4096);
+  const [llmTemperature, setLlmTemperature] = useState(0.7);
+  const [llmTopP, setLlmTopP] = useState(1.0);
+  const [llmFrequencyPenalty, setLlmFrequencyPenalty] = useState(0);
+  const [llmPresencePenalty, setLlmPresencePenalty] = useState(0);
+  
   const { toast } = useToast();
 
   const { data: openaiStatus } = useQuery<{ configured: boolean }>({
     queryKey: ["/api/settings/openai-status"],
   });
+
+  const { data: llmConfigData, isLoading: llmConfigLoading } = useQuery<LLMConfigResponse>({
+    queryKey: ["/api/settings/llm-config"],
+  });
+
+  // Update local state when config is fetched
+  useEffect(() => {
+    if (llmConfigData?.config) {
+      setLlmModel(llmConfigData.config.model);
+      setLlmMaxTokens(llmConfigData.config.maxTokens);
+      setLlmTemperature(llmConfigData.config.temperature);
+      setLlmTopP(llmConfigData.config.topP);
+      setLlmFrequencyPenalty(llmConfigData.config.frequencyPenalty);
+      setLlmPresencePenalty(llmConfigData.config.presencePenalty);
+    }
+  }, [llmConfigData]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -85,6 +134,63 @@ export default function Settings() {
       });
     },
   });
+
+  const saveLlmConfigMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest("POST", "/api/settings/llm-config", {
+        model: llmModel,
+        maxTokens: llmMaxTokens,
+        temperature: llmTemperature,
+        topP: llmTopP,
+        frequencyPenalty: llmFrequencyPenalty,
+        presencePenalty: llmPresencePenalty,
+      });
+    },
+    onSuccess: () => {
+      toast({
+        title: "LLM Configuration saved",
+        description: "Your LLM settings have been updated.",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/settings/llm-config"] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to save LLM configuration. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const resetLlmConfigMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest("POST", "/api/settings/llm-config/reset", {});
+    },
+    onSuccess: () => {
+      toast({
+        title: "LLM Configuration reset",
+        description: "Settings have been restored to defaults.",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/settings/llm-config"] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to reset LLM configuration. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const defaults = llmConfigData?.defaults;
+  const isModified = defaults && (
+    llmModel !== defaults.model ||
+    llmMaxTokens !== defaults.maxTokens ||
+    llmTemperature !== defaults.temperature ||
+    llmTopP !== defaults.topP ||
+    llmFrequencyPenalty !== defaults.frequencyPenalty ||
+    llmPresencePenalty !== defaults.presencePenalty
+  );
 
   return (
     <div className="space-y-6">
@@ -190,7 +296,7 @@ export default function Settings() {
               <div className="flex items-start gap-2">
                 <Shield className="h-4 w-4 text-muted-foreground mt-0.5" />
                 <p className="text-sm text-muted-foreground">
-                  Your API key is stored securely as an environment secret.
+                  Your API key is stored securely with encryption.
                   Get your API key from{" "}
                   <a
                     href="https://platform.openai.com/api-keys"
@@ -204,6 +310,171 @@ export default function Settings() {
               </div>
             </div>
           </div>
+        </Card>
+
+        <Card className="p-6 lg:col-span-2" data-testid="card-llm-config">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="h-10 w-10 rounded-lg bg-chart-4/10 flex items-center justify-center">
+              <Cpu className="h-5 w-5 text-chart-4" />
+            </div>
+            <div className="flex-1">
+              <h2 className="font-semibold">LLM Configuration</h2>
+              <p className="text-sm text-muted-foreground">
+                Fine-tune the AI model parameters for analysis
+              </p>
+            </div>
+            {isModified && (
+              <Badge variant="secondary" className="gap-1">
+                Custom
+              </Badge>
+            )}
+          </div>
+
+          {llmConfigLoading ? (
+            <div className="flex items-center justify-center h-32 text-muted-foreground">
+              Loading configuration...
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="grid gap-6 md:grid-cols-2">
+                <div>
+                  <Label>Model</Label>
+                  <Select value={llmModel} onValueChange={setLlmModel}>
+                    <SelectTrigger className="mt-1.5" data-testid="select-llm-model">
+                      <SelectValue placeholder="Select model" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="gpt-5">GPT-5 (Latest)</SelectItem>
+                      <SelectItem value="gpt-4o">GPT-4o</SelectItem>
+                      <SelectItem value="gpt-4o-mini">GPT-4o Mini</SelectItem>
+                      <SelectItem value="gpt-4-turbo">GPT-4 Turbo</SelectItem>
+                      <SelectItem value="gpt-4">GPT-4</SelectItem>
+                      <SelectItem value="gpt-3.5-turbo">GPT-3.5 Turbo</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Default: {defaults?.model || "gpt-5"}
+                  </p>
+                </div>
+
+                <div>
+                  <Label>Max Tokens</Label>
+                  <Input
+                    type="number"
+                    min={100}
+                    max={128000}
+                    value={llmMaxTokens}
+                    onChange={(e) => setLlmMaxTokens(parseInt(e.target.value) || 4096)}
+                    className="mt-1.5"
+                    data-testid="input-llm-max-tokens"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Default: {defaults?.maxTokens || 4096} (Range: 100 - 128,000)
+                  </p>
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="grid gap-6 md:grid-cols-2">
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <Label>Temperature</Label>
+                    <span className="text-sm font-mono text-muted-foreground">{llmTemperature.toFixed(2)}</span>
+                  </div>
+                  <Slider
+                    value={[llmTemperature]}
+                    onValueChange={([v]) => setLlmTemperature(v)}
+                    min={0}
+                    max={2}
+                    step={0.1}
+                    data-testid="slider-llm-temperature"
+                  />
+                  <p className="text-xs text-muted-foreground mt-2">
+                    Controls randomness. Lower = more focused, higher = more creative.
+                    Default: {defaults?.temperature || 0.7}
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <Label>Top P</Label>
+                    <span className="text-sm font-mono text-muted-foreground">{llmTopP.toFixed(2)}</span>
+                  </div>
+                  <Slider
+                    value={[llmTopP]}
+                    onValueChange={([v]) => setLlmTopP(v)}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    data-testid="slider-llm-top-p"
+                  />
+                  <p className="text-xs text-muted-foreground mt-2">
+                    Nucleus sampling. Consider tokens with top_p probability mass.
+                    Default: {defaults?.topP || 1.0}
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <Label>Frequency Penalty</Label>
+                    <span className="text-sm font-mono text-muted-foreground">{llmFrequencyPenalty.toFixed(2)}</span>
+                  </div>
+                  <Slider
+                    value={[llmFrequencyPenalty]}
+                    onValueChange={([v]) => setLlmFrequencyPenalty(v)}
+                    min={0}
+                    max={2}
+                    step={0.1}
+                    data-testid="slider-llm-frequency-penalty"
+                  />
+                  <p className="text-xs text-muted-foreground mt-2">
+                    Reduces repetition of frequent tokens.
+                    Default: {defaults?.frequencyPenalty || 0}
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <Label>Presence Penalty</Label>
+                    <span className="text-sm font-mono text-muted-foreground">{llmPresencePenalty.toFixed(2)}</span>
+                  </div>
+                  <Slider
+                    value={[llmPresencePenalty]}
+                    onValueChange={([v]) => setLlmPresencePenalty(v)}
+                    min={0}
+                    max={2}
+                    step={0.1}
+                    data-testid="slider-llm-presence-penalty"
+                  />
+                  <p className="text-xs text-muted-foreground mt-2">
+                    Encourages discussing new topics.
+                    Default: {defaults?.presencePenalty || 0}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex gap-3 justify-end pt-2">
+                <Button
+                  variant="outline"
+                  onClick={() => resetLlmConfigMutation.mutate()}
+                  disabled={resetLlmConfigMutation.isPending}
+                  data-testid="button-reset-llm-config"
+                >
+                  <RotateCcw className="h-4 w-4 mr-2" />
+                  {resetLlmConfigMutation.isPending ? "Resetting..." : "Reset to Defaults"}
+                </Button>
+                <Button
+                  onClick={() => saveLlmConfigMutation.mutate()}
+                  disabled={saveLlmConfigMutation.isPending}
+                  data-testid="button-save-llm-config"
+                >
+                  <Save className="h-4 w-4 mr-2" />
+                  {saveLlmConfigMutation.isPending ? "Saving..." : "Save LLM Config"}
+                </Button>
+              </div>
+            </div>
+          )}
         </Card>
 
         <Card className="p-6" data-testid="card-notification-settings">
@@ -234,7 +505,7 @@ export default function Settings() {
           </div>
         </Card>
 
-        <Card className="p-6 lg:col-span-2" data-testid="card-smtp-settings">
+        <Card className="p-6" data-testid="card-smtp-settings">
           <div className="flex items-center gap-3 mb-6">
             <div className="h-10 w-10 rounded-lg bg-chart-3/10 flex items-center justify-center">
               <SettingsIcon className="h-5 w-5 text-chart-3" />
@@ -247,7 +518,7 @@ export default function Settings() {
             </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="space-y-4">
             <div>
               <Label>SMTP Host</Label>
               <Input
@@ -258,35 +529,37 @@ export default function Settings() {
                 data-testid="input-smtp-host"
               />
             </div>
-            <div>
-              <Label>SMTP Port</Label>
-              <Input
-                placeholder="587"
-                value={smtpPort}
-                onChange={(e) => setSmtpPort(e.target.value)}
-                className="mt-1.5"
-                data-testid="input-smtp-port"
-              />
+            <div className="grid gap-4 grid-cols-2">
+              <div>
+                <Label>SMTP Port</Label>
+                <Input
+                  placeholder="587"
+                  value={smtpPort}
+                  onChange={(e) => setSmtpPort(e.target.value)}
+                  className="mt-1.5"
+                  data-testid="input-smtp-port"
+                />
+              </div>
+              <div>
+                <Label>SMTP User</Label>
+                <Input
+                  placeholder="user@example.com"
+                  value={smtpUser}
+                  onChange={(e) => setSmtpUser(e.target.value)}
+                  className="mt-1.5"
+                  data-testid="input-smtp-user"
+                />
+              </div>
             </div>
-            <div>
-              <Label>SMTP User</Label>
-              <Input
-                placeholder="user@example.com"
-                value={smtpUser}
-                onChange={(e) => setSmtpUser(e.target.value)}
-                className="mt-1.5"
-                data-testid="input-smtp-user"
-              />
-            </div>
-          </div>
 
-          <div className="mt-4 p-4 rounded-lg bg-muted/50">
-            <div className="flex items-start gap-2">
-              <Shield className="h-4 w-4 text-muted-foreground mt-0.5" />
-              <p className="text-sm text-muted-foreground">
-                SMTP password should be configured as an environment secret for security.
-                Leave these fields empty to use the default email provider.
-              </p>
+            <div className="p-4 rounded-lg bg-muted/50">
+              <div className="flex items-start gap-2">
+                <Shield className="h-4 w-4 text-muted-foreground mt-0.5" />
+                <p className="text-sm text-muted-foreground">
+                  SMTP password should be configured as an environment secret for security.
+                  Leave these fields empty to use the default email provider.
+                </p>
+              </div>
             </div>
           </div>
         </Card>
@@ -299,7 +572,7 @@ export default function Settings() {
           data-testid="button-save-settings"
         >
           <Save className="h-4 w-4 mr-2" />
-          {saveMutation.isPending ? "Saving..." : "Save Settings"}
+          {saveMutation.isPending ? "Saving..." : "Save General Settings"}
         </Button>
       </div>
     </div>
